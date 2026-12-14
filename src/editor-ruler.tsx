@@ -1,77 +1,155 @@
-import { useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+} from 'react';
 
 /**
- * Yatay sekme cetveli (cm) — UYAP'taki gibi **seçime** uygular.
+ * Yatay sekme cetveli (cm) — UYAP mantığıyla **seçime** uygular.
  *
- * - Boş alana tıkla → durak ekle.
- * - Durağı sürükle → taşı (0,1 cm adım).
- * - Durağı cetvel dışına sürükle → kaldır.
- * - Klavye: ←/→ taşır, Delete/Backspace kaldırır.
- *
- * Cetvel ile Paragraf Özellikleri aynı değeri (cm listesi) kullanır.
+ * - Ölçü: sayfa genişliği (21 cm) sabit; marjlar gri bölge, sıfır sol metin
+ *   sınırıdır. Duraklar `sol marj + cm` konumunda çizilir (kâğıttaki sekme
+ *   motoruyla aynı referans).
+ * - Tıkla: durak ekle · Sürükle: taşı (0,1 cm) · Cetvel dışına bırak: kaldır.
+ * - Klavye: ←/→ taşır, Delete kaldırır; `Escape` sürüklemeyi iptal eder.
+ * - Girinti işaretleri: ilk satır / sol / sağ (UYAP'taki gibi ayrı).
+ * - Yalnızca **değiştirilen** durak 0,1 cm'ye yuvarlanır; diğer durakların
+ *   kayıtlı hassasiyeti korunur (ör. 2,54 cm → 2,54).
  */
+export interface RulerIndents {
+  firstLineCm: number;
+  leftCm: number;
+  rightCm: number;
+}
+
 export interface EditorRulerProps {
-  /** Seçimdeki duraklar (cm) — çapa paragraftan. */
+  /** Seçimdeki duraklar (cm, metin alanına göre). */
   stopsCm: readonly number[];
-  /** Yeni durak listesi (cm); seçimdeki tüm paragraflara uygulanır. */
   onChange: (stopsCm: number[]) => void;
-  /** Metin alanı genişliği (cm): sayfa − sol/sağ marj. */
-  widthCm: number;
+  indents?: RulerIndents;
+  onIndentsChange?: (indents: RulerIndents) => void;
+  /** Sayfa kenar boşlukları (cm). */
+  margins: { left: number; right: number };
+  /** Sayfa genişliği (cm). Varsayılan A4: 21. */
+  pageWidthCm?: number;
   disabled?: boolean;
 }
 
-const round = (value: number) => Math.round(value * 10) / 10;
+type DragKind = 'stop' | 'first' | 'left' | 'right';
+interface DragState {
+  kind: DragKind;
+  index?: number;
+  value: number;
+}
+
+const STEP = 0.1;
+const roundStep = (value: number) => Math.round(value / STEP) * STEP;
+const round1 = (value: number) => Math.round(value * 10) / 10;
 
 export function EditorRuler({
   stopsCm,
   onChange,
-  widthCm,
+  indents = { firstLineCm: 0, leftCm: 0, rightCm: 0 },
+  onIndentsChange,
+  margins,
+  pageWidthCm = 21,
   disabled = false,
 }: EditorRulerProps) {
   const trackRef = useRef<HTMLDivElement>(null);
-  const [drag, setDrag] = useState<{ index: number; cm: number } | null>(null);
+  const [drag, setDrag] = useState<DragState | null>(null);
+  const cancelledRef = useRef(false);
+  const textWidth = Math.max(pageWidthCm - margins.left - margins.right, 1);
+  const toPercent = (cmFromPageLeft: number) =>
+    `${(cmFromPageLeft / pageWidthCm) * 100}%`;
 
-  const width = Math.max(widthCm, 1);
-  const shown = stopsCm.map((cm, index) =>
-    drag && drag.index === index ? drag.cm : cm,
-  );
-
-  const cmFromClientX = (clientX: number): number => {
+  /** Sayfanın solundan cm (marj dahil). */
+  const pageCmFromClientX = (clientX: number): number => {
     const rect = trackRef.current?.getBoundingClientRect();
     if (!rect || rect.width === 0) return 0;
-    return round(((clientX - rect.left) / rect.width) * width);
+    return ((clientX - rect.left) / rect.width) * pageWidthCm;
   };
+  /** Metin alanına göre cm. */
+  const textCmFromClientX = (clientX: number): number =>
+    pageCmFromClientX(clientX) - margins.left;
 
-  const commit = (next: number[]) => {
-    const unique = Array.from(new Set(next.map(round)))
-      .filter((cm) => cm > 0 && cm <= width)
+  // Sürükleme sırasında Escape → iptal (belgeye yazma yok).
+  useEffect(() => {
+    if (!drag) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        cancelledRef.current = true;
+        setDrag(null);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [drag]);
+
+  const commitStops = (next: number[]) => {
+    const unique = Array.from(new Set(next))
+      .filter((cm) => cm > 0 && cm <= textWidth)
       .sort((a, b) => a - b);
     onChange(unique);
   };
 
-  const addAt = (cm: number) => {
-    if (disabled) return;
-    if (cm <= 0 || cm > width) return;
-    commit([...shown, cm]);
+  const applyStopMove = (index: number, value: number, remove: boolean) => {
+    const next = [...stopsCm];
+    if (remove) {
+      next.splice(index, 1);
+    } else {
+      const cm = Math.max(STEP, Math.min(textWidth, roundStep(value)));
+      next[index] = cm;
+    }
+    commitStops(next);
   };
 
-  const startDrag = (index: number) => (event: ReactPointerEvent) => {
+  const addStopAt = (clientX: number) => {
     if (disabled) return;
-    event.stopPropagation();
-    event.preventDefault();
-    (event.currentTarget as HTMLElement).setPointerCapture?.(event.pointerId);
-    setDrag({ index, cm: shown[index] });
+    const cm = textCmFromClientX(clientX);
+    if (cm <= 0 || cm > textWidth) return;
+    if ([...stopsCm].some((existing) => Math.abs(existing - cm) < 0.05)) return;
+    commitStops([...stopsCm, roundStep(cm)]);
   };
+
+  const startDrag =
+    (kind: DragKind, initial: number, index?: number) =>
+    (event: ReactPointerEvent) => {
+      if (disabled) return;
+      event.stopPropagation();
+      event.preventDefault();
+      cancelledRef.current = false;
+      (event.currentTarget as HTMLElement).setPointerCapture?.(
+        event.pointerId,
+      );
+      setDrag({ kind, index, value: initial });
+    };
 
   const moveDrag = (event: ReactPointerEvent) => {
     if (!drag) return;
     event.preventDefault();
-    const cm = Math.max(0, Math.min(width, cmFromClientX(event.clientX)));
-    setDrag({ index: drag.index, cm: round(cm) });
+    const rect = trackRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const insideX =
+      event.clientX >= rect.left && event.clientX <= rect.right;
+    if (drag.kind === 'stop') {
+      const cm = Math.max(
+        STEP,
+        Math.min(textWidth, textCmFromClientX(event.clientX)),
+      );
+      setDrag({ ...drag, value: roundStep(cm) });
+      return;
+    }
+    // Girintiler: 0..textWidth arasında, yatay sınırda kırp.
+    let cm = Math.max(0, Math.min(textWidth, textCmFromClientX(event.clientX)));
+    if (!insideX) cm = event.clientX < rect.left ? 0 : textWidth;
+    setDrag({ ...drag, value: roundStep(cm) });
   };
 
   const endDrag = (event: ReactPointerEvent) => {
     if (!drag) return;
+    const cancelled = cancelledRef.current;
+    cancelledRef.current = false;
     const rect = trackRef.current?.getBoundingClientRect();
     const outside =
       !rect ||
@@ -79,29 +157,69 @@ export function EditorRuler({
       event.clientX > rect.right + 8 ||
       event.clientY < rect.top - 12 ||
       event.clientY > rect.bottom + 12;
-    const next = shown.map((cm, index) => (index === drag.index ? drag.cm : cm));
+    const finished = drag;
     setDrag(null);
-    if (outside) {
-      commit(next.filter((_, index) => index !== drag.index));
+    if (cancelled || event.type === 'pointercancel') return;
+
+    if (finished.kind === 'stop' && finished.index !== undefined) {
+      applyStopMove(finished.index, finished.value, outside);
       return;
     }
-    commit(next);
+    if (finished.kind === 'stop') return;
+    const next: RulerIndents = { ...indents };
+    if (finished.kind === 'first') {
+      next.firstLineCm = round1(finished.value - indents.leftCm);
+    }
+    if (finished.kind === 'left') next.leftCm = round1(finished.value);
+    if (finished.kind === 'right') next.rightCm = round1(finished.value);
+    onIndentsChange?.(next);
   };
 
-  const nudge = (index: number, delta: number) => {
+  const nudgeStop = (index: number, delta: number) => {
     if (disabled) return;
-    const next = stopsCm.map((cm, current) =>
-      current === index ? round(cm + delta) : cm,
-    );
-    commit(next);
+    applyStopMove(index, stopsCm[index] + delta, false);
   };
 
-  const removeAt = (index: number) => {
+  const nudgeIndent = (kind: DragKind, delta: number) => {
+    if (disabled || !onIndentsChange) return;
+    const next: RulerIndents = { ...indents };
+    if (kind === 'first') {
+      next.firstLineCm = round1(
+        Math.max(-textWidth, Math.min(textWidth, indents.firstLineCm + delta)),
+      );
+    } else if (kind === 'left') {
+      next.leftCm = round1(Math.max(0, indents.leftCm + delta));
+    } else {
+      next.rightCm = round1(
+        Math.max(0, Math.min(textWidth, indents.rightCm + delta)),
+      );
+    }
+    onIndentsChange(next);
+  };
+
+  const removeStop = (index: number) => {
     if (disabled) return;
-    commit(stopsCm.filter((_, current) => current !== index));
+    applyStopMove(index, 0, true);
   };
 
-  const ticks = Array.from({ length: Math.floor(width) + 1 }, (_, index) => index);
+  const stops = stopsCm.map((cm, index) =>
+    drag && drag.kind === 'stop' && drag.index === index ? drag.value : cm,
+  );
+  const shown = {
+    first:
+      drag?.kind === 'first'
+        ? drag.value
+        : Math.max(0, indents.leftCm + indents.firstLineCm),
+    left: drag?.kind === 'left' ? drag.value : indents.leftCm,
+    right: drag?.kind === 'right' ? drag.value : indents.rightCm,
+  };
+
+  const ticks = Array.from(
+    { length: Math.floor(pageWidthCm) + 1 },
+    (_, index) => index,
+  );
+  const textStart = margins.left;
+  const textEnd = pageWidthCm - margins.right;
 
   return (
     <div className="uyap-ruler" aria-label="Sekme cetveli">
@@ -111,52 +229,122 @@ export function EditorRuler({
         role="presentation"
         onPointerDown={(event) => {
           if (event.target !== event.currentTarget) return;
-          addAt(cmFromClientX(event.clientX));
+          addStopAt(event.clientX);
         }}
         onPointerMove={moveDrag}
         onPointerUp={endDrag}
         onPointerCancel={endDrag}
       >
+        <span
+          className="uyap-ruler-margin"
+          style={{ left: 0, width: toPercent(margins.left) }}
+          aria-hidden="true"
+        />
+        <span
+          className="uyap-ruler-margin"
+          style={{
+            left: toPercent(textEnd),
+            width: toPercent(margins.right),
+          }}
+          aria-hidden="true"
+        />
         {ticks.map((cm) => (
           <span
             key={cm}
             className={cm % 5 === 0 ? 'uyap-ruler-tick is-major' : 'uyap-ruler-tick'}
-            style={{ left: `${(cm / width) * 100}%` }}
+            style={{ left: toPercent(cm) }}
             aria-hidden="true"
           >
-            {cm % 5 === 0 ? cm : ''}
+            {cm}
           </span>
         ))}
-        {shown.map((cm, index) => {
-          const active = drag?.index === index;
+        <span
+          className="uyap-ruler-zero"
+          style={{ left: toPercent(textStart) }}
+          aria-hidden="true"
+        />
+        {stops.map((cm, index) => {
+          const active = drag?.kind === 'stop' && drag.index === index;
           return (
             <button
               key={`stop-${index}`}
               type="button"
               className={active ? 'uyap-ruler-stop is-dragging' : 'uyap-ruler-stop'}
-              style={{ left: `${(cm / width) * 100}%` }}
+              style={{ left: toPercent(textStart + cm) }}
               aria-label={`Sekme durağı ${cm} cm`}
               title={`${cm} cm — sürükle taşı, cetvel dışına bırak kaldır`}
               disabled={disabled}
-              onPointerDown={startDrag(index)}
+              onPointerDown={startDrag('stop', cm, index)}
               onPointerMove={moveDrag}
               onPointerUp={endDrag}
               onPointerCancel={endDrag}
               onKeyDown={(event) => {
                 if (event.key === 'ArrowLeft') {
                   event.preventDefault();
-                  nudge(index, -0.1);
+                  nudgeStop(index, -STEP);
                 } else if (event.key === 'ArrowRight') {
                   event.preventDefault();
-                  nudge(index, 0.1);
+                  nudgeStop(index, STEP);
                 } else if (event.key === 'Delete' || event.key === 'Backspace') {
                   event.preventDefault();
-                  removeAt(index);
+                  removeStop(index);
                 }
               }}
             />
           );
         })}
+        {onIndentsChange && (
+          <>
+            <button
+              type="button"
+              className="uyap-ruler-indent uyap-ruler-indent-left"
+              style={{ left: toPercent(textStart + shown.left) }}
+              aria-label={`Sol girinti ${shown.left} cm`}
+              title="Sol paragraf girintisi"
+              disabled={disabled}
+              onPointerDown={startDrag('left', indents.leftCm)}
+              onPointerMove={moveDrag}
+              onPointerUp={endDrag}
+              onPointerCancel={endDrag}
+              onKeyDown={(event) => {
+                if (event.key === 'ArrowLeft') nudgeIndent('left', -STEP);
+                if (event.key === 'ArrowRight') nudgeIndent('left', STEP);
+              }}
+            />
+            <button
+              type="button"
+              className="uyap-ruler-indent uyap-ruler-indent-first"
+              style={{ left: toPercent(textStart + shown.first) }}
+              aria-label={`İlk satır girintisi ${round1(indents.firstLineCm)} cm`}
+              title="İlk satır girintisi"
+              disabled={disabled}
+              onPointerDown={startDrag('first', indents.leftCm + indents.firstLineCm)}
+              onPointerMove={moveDrag}
+              onPointerUp={endDrag}
+              onPointerCancel={endDrag}
+              onKeyDown={(event) => {
+                if (event.key === 'ArrowLeft') nudgeIndent('first', -STEP);
+                if (event.key === 'ArrowRight') nudgeIndent('first', STEP);
+              }}
+            />
+            <button
+              type="button"
+              className="uyap-ruler-indent uyap-ruler-indent-right"
+              style={{ left: toPercent(textEnd - shown.right) }}
+              aria-label={`Sağ girinti ${shown.right} cm`}
+              title="Sağ paragraf girintisi"
+              disabled={disabled}
+              onPointerDown={startDrag('right', indents.rightCm)}
+              onPointerMove={moveDrag}
+              onPointerUp={endDrag}
+              onPointerCancel={endDrag}
+              onKeyDown={(event) => {
+                if (event.key === 'ArrowLeft') nudgeIndent('right', STEP);
+                if (event.key === 'ArrowRight') nudgeIndent('right', -STEP);
+              }}
+            />
+          </>
+        )}
       </div>
     </div>
   );

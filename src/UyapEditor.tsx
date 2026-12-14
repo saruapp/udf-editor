@@ -111,13 +111,14 @@ import { FontPicker } from './FontPicker';
 import { LIST_PATTERNS, type ListLevelType } from './editor-list-patterns';
 import {
   EMPTY_PARAGRAPH_PROPERTIES,
+  cmToPt,
   paragraphStylePatch,
   readParagraphProperties,
   tabStopsCssValue,
   tabStopsToCm,
   type ParagraphProperties,
 } from './editor-paragraph';
-import { EditorRuler } from './editor-ruler';
+import { EditorRuler, type RulerIndents } from './editor-ruler';
 import {
   DEFAULT_FONT_FAMILY,
   QUICK_FONT_FAMILIES,
@@ -952,12 +953,26 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(
   const currentParagraphStyle = () => currentParagraphAttrs().style;
 
   const [rulerStops, setRulerStops] = useState<number[]>([]);
+  const [rulerIndents, setRulerIndents] = useState<RulerIndents>({
+    firstLineCm: 0,
+    leftCm: 0,
+    rightCm: 0,
+  });
 
-  // Cetvel, seçili paragraf(lar)ın duraklarını gösterir (çapa paragraf).
+  // Cetvel, seçili paragraf(lar)ın duraklarını ve girintilerini gösterir
+  // (çapa paragraf); paragraf değişince ve geri alınca güncellenir.
   useEffect(() => {
     if (!editor) return;
-    const sync = () =>
-      setRulerStops(tabStopsToCm(currentParagraphAttrs().tabStops));
+    const sync = () => {
+      const { style, tabStops } = currentParagraphAttrs();
+      setRulerStops(tabStopsToCm(tabStops));
+      const props = readParagraphProperties(style, tabStops);
+      setRulerIndents({
+        firstLineCm: (props.hanging ? -1 : 1) * props.firstLineIndentCm,
+        leftCm: props.leftIndentCm,
+        rightCm: props.rightIndentCm,
+      });
+    };
     sync();
     editor.on('selectionUpdate', sync);
     editor.on('update', sync);
@@ -974,6 +989,19 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(
       'tab-stops': next.length > 0 ? tabStopsCssValue(next) : null,
     });
     setRulerStops(next);
+    window.requestAnimationFrame(() => expandUdfTabStops(editor.view.dom));
+  };
+
+  /** Cetvel girinti işaretleri (ilk satır / sol / sağ) seçime uygulanır. */
+  const applyRulerIndents = (next: RulerIndents) => {
+    const patch: Record<string, string | null> = {
+      'margin-left': next.leftCm > 0 ? `${cmToPt(next.leftCm)}pt` : null,
+      'margin-right': next.rightCm > 0 ? `${cmToPt(next.rightCm)}pt` : null,
+      'text-indent':
+        next.firstLineCm !== 0 ? `${cmToPt(next.firstLineCm)}pt` : null,
+    };
+    applyParagraphStyle(editor, patch);
+    setRulerIndents(next);
     window.requestAnimationFrame(() => expandUdfTabStops(editor.view.dom));
   };
 
@@ -1813,17 +1841,14 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(
         />
 
         <div className="uyap-paper">
-          <div
-            className="uyap-ruler-shell"
-            style={{
-              paddingLeft: `${margins.left}cm`,
-              paddingRight: `${margins.right}cm`,
-            }}
-          >
+          <div className="uyap-ruler-shell">
             <EditorRuler
               stopsCm={rulerStops}
               onChange={applyRulerStops}
-              widthCm={Math.max(1, 21 - margins.left - margins.right)}
+              indents={rulerIndents}
+              onIndentsChange={applyRulerIndents}
+              margins={{ left: margins.left, right: margins.right }}
+              pageWidthCm={21}
             />
           </div>
           <div

@@ -340,7 +340,7 @@
 }
 
 .uyap-paper {
-  padding: 36px 16px;
+  padding: 6px 16px 28px;
   background: #e6eaee;
   max-height: calc(100vh - 340px);
   min-height: 520px;
@@ -491,14 +491,16 @@
   }
 
   .uyap-paper {
-    padding: var(--space-4) 0;
+    padding: var(--space-2) 0 var(--space-4);
+    overflow-x: auto;
   }
-  .uyap-editor-content .uyap-page {
-    width: calc(100vw - 32px);
-    max-width: 100%;
-    min-height: 70vh;
-    padding: 1.4cm 1cm;
-    font-size: 11pt;
+  /* Sabit A4: fiziksel ölçü korunur (pt→px 96dpi geçerli kalır); dar ekranda
+     kâğıt yatay kayar. Kâğıt genişliği, marjlar ve punto değişmez. */
+  .uyap-pages {
+    align-items: flex-start;
+    width: max-content;
+    min-width: 100%;
+    padding-inline: 0;
   }
 }
 
@@ -1052,38 +1054,30 @@
 
 
 
-/* Sekme cetveli (cm) — seçime uygular; Paragraf Özellikleri ile aynı değer. */
+/* Sekme cetveli (cm) — kâğıtla aynı genişlikte, araç çubuğunun hemen altında.
+   Marjlar gri bölge; sıfır sol metin sınırı; duraklar sol marj + cm. */
 .uyap-ruler-shell {
-  /* Kâğıt kendi içinde kayar; cetvel üstte sabit kalır (araç çubuğunun altında). */
   position: sticky;
   top: 0;
   z-index: 2;
-  width: 100%;
-  max-width: 21cm;
-  margin: 0 auto;
-  padding-block: 4px;
+  width: 21cm;
+  margin: 0 auto 4px;
+  padding: 2px 0;
   background: #e6eaee;
 }
 
 .uyap-ruler {
   position: relative;
-  height: 28px;
-  margin: 2px 0 6px;
+  height: 22px;
   user-select: none;
 }
 
 .uyap-ruler-track {
   position: relative;
   height: 100%;
-  border: 1px solid var(--uyap-border, #c9d3df);
-  border-radius: 4px;
-  background: repeating-linear-gradient(
-    90deg,
-    rgba(0, 0, 0, 0.06) 0,
-    rgba(0, 0, 0, 0.06) 1px,
-    transparent 1px,
-    transparent 100%
-  );
+  border: 1px solid #b9c4d0;
+  border-radius: 3px;
+  background: #f4f6f8;
   cursor: copy;
 }
 
@@ -1092,55 +1086,99 @@
   cursor: default;
 }
 
+/* Sol/sağ marj: gri bölge */
+.uyap-ruler-margin {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: rgba(15, 23, 42, 0.14);
+  pointer-events: none;
+}
+
+.uyap-ruler-zero {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: #475569;
+  pointer-events: none;
+}
+
 .uyap-ruler-tick {
   position: absolute;
   bottom: 0;
   width: 1px;
-  height: 6px;
-  background: rgba(0, 0, 0, 0.28);
-  font-size: 9px;
+  height: 5px;
+  background: rgba(15, 23, 42, 0.3);
+  font-size: 8px;
   line-height: 1;
-  color: #5b6572;
-  padding-bottom: 8px;
+  color: #64748b;
+  padding-bottom: 6px;
   pointer-events: none;
 }
 
 .uyap-ruler-tick.is-major {
-  height: 10px;
-  background: rgba(0, 0, 0, 0.45);
-  font-weight: 700;
+  height: 7px;
+  background: rgba(15, 23, 42, 0.45);
+  font-weight: 600;
 }
 
+/* Kullanıcı sekme durağı (koyu L) */
 .uyap-ruler-stop {
   position: absolute;
-  top: -4px;
-  width: 12px;
-  height: 12px;
-  margin-left: -6px;
+  top: 0;
+  width: 11px;
+  height: 11px;
+  margin-left: -5px;
   padding: 0;
-  border: 1px solid var(--uyap-primary, #3b82f6);
-  border-width: 0 0 0 1px;
+  border: 0;
+  border-left: 2px solid var(--uyap-primary, #1f2937);
+  border-bottom: 2px solid var(--uyap-primary, #1f2937);
   border-radius: 0;
   background: transparent;
   cursor: grab;
 }
 
-.uyap-ruler-stop::before {
-  content: '';
+.uyap-ruler-stop.is-dragging {
+  cursor: grabbing;
+  opacity: 0.6;
+}
+
+/* Girinti işaretleri: ilk satır / sol / sağ (ayrı ve okunur) */
+.uyap-ruler-indent {
   position: absolute;
-  top: -2px;
-  left: -4px;
+  width: 10px;
+  height: 10px;
+  margin-left: -5px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: ew-resize;
+}
+
+.uyap-ruler-indent-left {
+  top: 10px;
+  border-left: 5px solid transparent;
+  border-right: 5px solid transparent;
+  border-bottom: 7px solid var(--uyap-primary, #3b82f6);
+}
+
+.uyap-ruler-indent-first {
+  top: 1px;
   border-left: 5px solid transparent;
   border-right: 5px solid transparent;
   border-top: 7px solid var(--uyap-primary, #3b82f6);
 }
 
-.uyap-ruler-stop.is-dragging {
-  cursor: grabbing;
-  opacity: 0.7;
+.uyap-ruler-indent-right {
+  top: 10px;
+  border-left: 5px solid transparent;
+  border-right: 5px solid transparent;
+  border-bottom: 7px solid #64748b;
 }
 
-.uyap-ruler-stop:focus-visible {
+.uyap-ruler-stop:focus-visible,
+.uyap-ruler-indent:focus-visible {
   outline: 2px solid var(--uyap-primary, #3b82f6);
   outline-offset: 2px;
 }
