@@ -1,0 +1,2241 @@
+import {
+  forwardRef,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+} from 'react';
+import { EditorContent, useEditor, useEditorState } from '@tiptap/react';
+import StarterKit from '@tiptap/starter-kit';
+import TextAlign from '@tiptap/extension-text-align';
+import {
+  Color,
+  FontFamily,
+  FontSize,
+  TextStyle,
+} from '@tiptap/extension-text-style';
+import Image from '@tiptap/extension-image';
+import Highlight from '@tiptap/extension-highlight';
+import Subscript from '@tiptap/extension-subscript';
+import Superscript from '@tiptap/extension-superscript';
+import {
+  AArrowDown,
+  AArrowUp,
+  ALargeSmall,
+  AlignCenter,
+  AlignJustify,
+  AlignLeft,
+  AlignRight,
+  Baseline,
+  Bold,
+  ChevronDown,
+  ClipboardCopy,
+  ClipboardPaste,
+  Columns3,
+  Download,
+  Eraser,
+  FileDown,
+  FilePlus2,
+  FileType,
+  Highlighter,
+  IndentDecrease,
+  IndentIncrease,
+  ImagePlus,
+  Italic,
+  List,
+  ListOrdered,
+  ListTree,
+  Minus,
+  PanelBottom,
+  PanelTop,
+  Redo2,
+  RemoveFormatting,
+  Rows3,
+  Paintbrush,
+  Pilcrow,
+  Ruler,
+  Save,
+  Settings2,
+  Scissors,
+  Search,
+  SeparatorHorizontal,
+  Strikethrough,
+  Subscript as SubscriptIcon,
+  Superscript as SuperscriptIcon,
+  Table2,
+  Trash2,
+  Underline as UnderlineIcon,
+  Undo2,
+  Upload,
+} from 'lucide-react';
+import type {
+  UdfEditorFormat,
+  UdfEditorHandle,
+  UdfEditorMargins,
+  UdfEditorPort,
+} from './types';
+import { importUdfFile, prepareTabText } from './udf-import';
+import { UdfTab } from './editor-tab';
+import { expandUdfTabStops } from 'js-udf-tools/browser';
+import {
+  Button,
+  Card,
+  Checkbox,
+  ConfirmDialog,
+  Input,
+  PageHeader,
+  Select,
+  WorkspaceDialog,
+} from './ui';
+import {
+  DocumentFooter,
+  DocumentHeader,
+  EditorDocument,
+  Page,
+  TemplateHeading,
+  TemplateParagraph,
+  TypedBulletList,
+  TypedOrderedList,
+  TemplateTable,
+  TemplateTableCell,
+  TemplateTableHeader,
+  TemplateTableRow,
+} from './editor-nodes';
+import { EMPTY_DOCUMENT, findTemplate, templateToDocument } from './editor-templates';
+import { pagesToExportHtml } from './editor-pages';
+import { RibbonGroup } from './RibbonGroup';
+import { DropdownMenu, MenuItem } from './DropdownMenu';
+import { FontPicker } from './FontPicker';
+import { LIST_PATTERNS, type ListLevelType } from './editor-list-patterns';
+import {
+  EMPTY_PARAGRAPH_PROPERTIES,
+  paragraphStylePatch,
+  readParagraphProperties,
+  type ParagraphProperties,
+} from './editor-paragraph';
+import {
+  DEFAULT_FONT_FAMILY,
+  QUICK_FONT_FAMILIES,
+  UYAP_FONT_FAMILIES,
+} from './editor-fonts';
+import { MAIN_COLORS, paletteRows } from './editor-colors';
+import {
+  transformText,
+  type TextCaseMode,
+} from './editor-textcase';
+import {
+  applyFormat,
+  applyParagraphStyle,
+  applyTextCase,
+  captureFormat,
+  copySelection,
+  cutSelection,
+  indentParagraph,
+  matchesFor,
+  pasteClipboard,
+  replaceAllMatches,
+  selectMatch,
+  type CapturedFormat,
+} from './editor-commands';
+
+/** A4 varsayılan kenar boşlukları (cm) — sağ/sol 1.5 (istenen). */
+const DEFAULT_MARGINS: UdfEditorMargins = {
+  top: 2.5,
+  bottom: 2.5,
+  left: 1.5,
+  right: 1.5,
+};
+
+/** js-udf-tools birimleri `pt`; yeni metin 12pt başlar. */
+const DEFAULT_FONT_SIZE = '12pt';
+
+/** UYAP 5.4.20 punto listesi (17 seçenek). */
+const FONT_SIZE_PT = [
+  8, 9, 10, 11, 12, 13, 14, 16, 18, 20, 22, 24, 26, 28, 36, 48, 72,
+];
+const FONT_SIZES = FONT_SIZE_PT.map((size) => `${size}pt`);
+
+/** UYAP madde işareti türleri (6). */
+const BULLET_TYPES = [
+  { value: 'BULLET_TYPE_CIRCLE', label: 'Dolu daire' },
+  { value: 'BULLET_TYPE_SQUARE', label: 'Dolu kare' },
+  { value: 'BULLET_TYPE_SQUARE_HOLLOW', label: 'Boş kare' },
+  { value: 'BULLET_TYPE_ARROW', label: 'Ok' },
+  { value: 'BULLET_TYPE_DIAMOND', label: 'Baklava' },
+  { value: 'BULLET_TYPE_TRIANGLE_RIGHT', label: 'Sağ üçgen' },
+];
+
+/** UYAP numara biçimleri (8). */
+const NUMBER_TYPES = [
+  { value: 'NUMBER_TYPE_NUMBER_DOT', label: '1.' },
+  { value: 'NUMBER_TYPE_NUMBER_DASH', label: '1-' },
+  { value: 'NUMBER_TYPE_NUMBER_PARANTHESE', label: '1)' },
+  { value: 'NUMBER_TYPE_ROMAN_BIG_DOT', label: 'I.' },
+  { value: 'NUMBER_TYPE_LATIN_BIG_DOT', label: 'A.' },
+  { value: 'NUMBER_TYPE_LATIN_SMALL_PARANTHESE', label: 'a)' },
+  { value: 'NUMBER_TYPE_LATIN_SMALL_DOT', label: 'a.' },
+  { value: 'NUMBER_TYPE_ROMAN_SMALL_DOT', label: 'i.' },
+];
+
+const TEXT_CASE_OPTIONS: Array<{ value: TextCaseMode; label: string }> = [
+  { value: 'lower', label: 'küçük harf' },
+  { value: 'upper', label: 'BÜYÜK HARF' },
+  { value: 'capitalize', label: 'Her Sözcüğü Büyük' },
+  { value: 'toggle', label: 'büyük/küçük dönüştür' },
+  { value: 'cycle', label: 'Harf Modu Değiştir' },
+];
+
+const LINE_SPACING_OPTIONS = ['1.0', '1.15', '2.0', '2.5', '3.0'];
+
+const FONT_FAMILY_OPTIONS = [
+  ...QUICK_FONT_FAMILIES,
+  ...UYAP_FONT_FAMILIES.filter((font) => !QUICK_FONT_FAMILIES.includes(font)),
+];
+
+/**
+ * Paragraf stilleri — js-udf-tools eşleşmesi: h1–h6 sırasıyla 24/20/16/14/12/10pt.
+ * `hint` kullanıcıya stilin ne anlama geldiğini söyler.
+ */
+const BLOCK_TYPES = [
+  { value: 'paragraph', label: 'Gövde (12pt)', hint: 'Normal metin — 12 punto, 1.5 satır aralığı.' },
+  { value: 'h1', label: 'Başlık 1 (24pt)', hint: 'Belge ana başlığı — 24 punto, kalın.' },
+  { value: 'h2', label: 'Başlık 2 (20pt)', hint: 'Üst düzey bölüm başlığı — 20 punto, kalın.' },
+  { value: 'h3', label: 'Başlık 3 (16pt)', hint: 'Bölüm başlığı — 16 punto, kalın.' },
+  { value: 'h4', label: 'Başlık 4 (14pt)', hint: 'Alt bölüm başlığı — 14 punto, kalın.' },
+  { value: 'h5', label: 'Başlık 5 (12pt)', hint: 'Küçük başlık — 12 punto, kalın.' },
+  { value: 'h6', label: 'Başlık 6 (10pt)', hint: 'En küçük başlık — 10 punto, kalın.' },
+];
+
+const BLOCK_HINTS: Record<string, string> = Object.fromEntries(
+  BLOCK_TYPES.map((type) => [type.value, type.hint]),
+);
+
+/** Editör içinde serbestçe kullanılabilen (tarayıcıya kaçmayan) kombinasyonlar. */
+const ALLOWED_SHORTCUTS = ['z', 'y', 'a', 'c', 'x', 'v'];
+
+function sanitizeMargins(value: unknown): UdfEditorMargins {
+  const clamp = (input: unknown, fallback: number): number => {
+    const numeric = typeof input === 'number' ? input : Number(input);
+    if (!Number.isFinite(numeric)) return fallback;
+    return Math.min(5, Math.max(0.5, numeric));
+  };
+  const record = (value ?? {}) as Partial<UdfEditorMargins>;
+  return {
+    top: clamp(record.top, DEFAULT_MARGINS.top),
+    bottom: clamp(record.bottom, DEFAULT_MARGINS.bottom),
+    left: clamp(record.left, DEFAULT_MARGINS.left),
+    right: clamp(record.right, DEFAULT_MARGINS.right),
+  };
+}
+
+function downloadBlob(blob: Blob, fileName: string): void {
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = fileName;
+  anchor.click();
+  URL.revokeObjectURL(url);
+}
+
+/** Windows/macOS dosya adlarında güvenli olmayan karakterleri temizler. */
+function safeFileName(value: string, extension: string): string {
+  const base = value
+    .trim()
+    .replace(/[\\/:*?"<>|]+/g, '-')
+    .replace(/\s+/g, ' ')
+    .slice(0, 80);
+  return `${base || 'belge'}.${extension}`;
+}
+
+function readFileAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(new Error('Dosya okunamadı.'));
+    reader.readAsDataURL(file);
+  });
+}
+
+/** Görselin doğal ölçüsünü en fazla `maxWidth` px'e indirir. */
+function imageSize(dataUrl: string, maxWidth = 450) {
+  return new Promise<{ width: number; height: number }>((resolve) => {
+    const image = new window.Image();
+    image.onload = () => {
+      const ratio =
+        image.naturalWidth > maxWidth ? maxWidth / image.naturalWidth : 1;
+      resolve({
+        width: Math.round(image.naturalWidth * ratio),
+        height: Math.round(image.naturalHeight * ratio),
+      });
+    };
+    image.onerror = () => resolve({ width: 0, height: 0 });
+    image.src = dataUrl;
+  });
+}
+
+/** `textStyle` mark'ından istenen özniteliğin değeri. */
+function textStyleValue(
+  marks: Array<{ type: { name: string }; attrs: Record<string, unknown> }>,
+  attribute: string,
+): string {
+  const mark = marks.find((item) => item.type.name === 'textStyle');
+  const value = mark?.attrs?.[attribute];
+  return typeof value === 'string' ? value : '';
+}
+
+/**
+ * Seçimdeki (veya imleçteki) `textStyle` öznitelik değerleri.
+ * Birden fazla farklı değer → karışık (mixed).
+ */
+function selectionTextStyleValues(
+  editor: { state: import('@tiptap/pm/state').EditorState },
+  attribute: string,
+): string[] {
+  const { state } = editor;
+  const { from, to, empty } = state.selection;
+  const values = new Set<string>();
+  if (empty) {
+    const marks = state.storedMarks ?? state.doc.resolve(from).marks();
+    values.add(textStyleValue(marks as never, attribute));
+  } else {
+    state.doc.nodesBetween(from, to, (node) => {
+      if (!node.isText) return;
+      values.add(textStyleValue(node.marks as never, attribute));
+    });
+  }
+  return [...values];
+}
+
+/** Bir puntoyu UYAP'ın hazır listesinde komşu değere taşır (14 → 16). */
+function neighborFontSize(size: number, direction: 1 | -1): number {
+  if (direction > 0) {
+    return FONT_SIZE_PT.find((value) => value > size) ?? FONT_SIZE_PT[FONT_SIZE_PT.length - 1];
+  }
+  const smaller = FONT_SIZE_PT.filter((value) => value < size);
+  return smaller.length ? smaller[smaller.length - 1] : FONT_SIZE_PT[0];
+}
+
+/** Puntoyu seçimdeki her metin parçası için komşu hazır değere taşır. */
+function stepFontSize(
+  editor: import('@tiptap/react').Editor,
+  direction: 1 | -1,
+): void {
+  const { state, view } = editor;
+  const { from, to, empty } = state.selection;
+
+  if (empty) {
+    const current =
+      Number.parseFloat(
+        textStyleValue(
+          (state.storedMarks ?? state.doc.resolve(from).marks()) as never,
+          'fontSize',
+        ),
+      ) || 12;
+    editor.chain().focus().setFontSize(`${neighborFontSize(current, direction)}pt`).run();
+    return;
+  }
+
+  const tr = state.tr;
+  state.doc.nodesBetween(from, to, (node, position) => {
+    if (!node.isText) return;
+    const start = Math.max(from, position);
+    const end = Math.min(to, position + node.nodeSize);
+    if (start >= end) return;
+    const mark = node.marks.find((item) => item.type.name === 'textStyle');
+    const current = Number.parseFloat(String(mark?.attrs?.fontSize ?? '')) || 12;
+    const attrs = {
+      ...(mark?.attrs ?? {}),
+      fontSize: `${neighborFontSize(current, direction)}pt`,
+    };
+    tr.removeMark(start, end, state.schema.marks.textStyle);
+    tr.addMark(start, end, state.schema.marks.textStyle.create(attrs));
+  });
+  view.dispatch(tr);
+  editor.chain().focus().run();
+}
+
+/**
+ * "UYAP Editör" çekirdeği: Word benzeri WYSIWYG alan. Belge gerçek A4
+ * sayfalardan oluşur; her sayfa kenar boşluklarını korur. HTML sunucuda
+ * `.udf`/`.pdf`'e çevrilir ya da seçili davaya belge olarak kaydedilir
+ * (SPEC §9.47).
+ *
+ * `embedded` modunda sayfa başlığı/meta alanları gizlenir; bölünmüş görünümde
+ * (Doküman Oluştur, SPEC §9.52) sağ panel olarak kullanılır. İçerik dışarıdan
+ * render edilip `initialHtml` ile verilir.
+ */
+export interface UyapEditorProps {
+  /** Bölünmüş panel modu: başlık ve indirme düğmeleri gizlenir. */
+  embedded?: boolean;
+  /** Başlangıç gövde HTML'i (dosya verisiyle render edilmiş). */
+  initialHtml?: string;
+  /** Başlangıç belge adı (indirme dosya adı). */
+  initialTitle?: string;
+  /** Başlangıç belge türü (yalnız iç bilgi; kayıt uygulamada). */
+  initialDocumentType?: string;
+  /** Belgenin mevcut kenar boşlukları (cm); verilmezse editör varsayılanı. */
+  initialMargins?: Partial<UdfEditorMargins> | null;
+  /** Kirli (kaydedilmemiş değişiklik) durumu dışarı bildirilir. */
+  onDirtyChange?: (dirty: boolean) => void;
+  /** Dış mesaj (yükleme hataları vb.). */
+  externalMessage?: string | null;
+  /** Başlıkta gösterilecek ad; `null` ise yalnız aksiyonlar gösterilir. */
+  headerTitle?: string | null;
+  /** "UDF İçe Aktar" düğmesi görünsün mü (varsayılan: evet). */
+  importEnabled?: boolean;
+  /** İçe aktarma tamamlandığında. */
+  onImported?: (document: { html: string; margins: UdfEditorMargins }) => void;
+  /** Ortam bağlantıları (yalnız indirme). */
+  port?: UdfEditorPort;
+}
+
+/**
+ * UDF editörü: saf istemci bileşen.
+ *
+ * Şablon seçimi, dosya seçimi ve kaydetme gibi ürüne özgü akışlar **dışarıda**
+ * kalır; kaydetmek için `ref.exportHtml()` + `ref.getMargins()` kullanılır.
+ */
+export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(
+  function UyapEditor(
+    {
+      embedded = false,
+      headerTitle,
+      initialHtml,
+      initialTitle,
+      initialDocumentType,
+      initialMargins,
+      onDirtyChange,
+      externalMessage,
+      importEnabled = true,
+      onImported,
+      port,
+    },
+    ref,
+  ) {  const [title, setTitle] = useState(initialTitle ?? 'Belge');
+  const [documentType, setDocumentType] = useState(
+    initialDocumentType ?? 'Dilekçe',
+  );
+  const [margins, setMargins] = useState<UdfEditorMargins>(() =>
+    initialMargins ? sanitizeMargins(initialMargins) : { ...DEFAULT_MARGINS },
+  );
+  const [dirty, setDirty] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const [busy, setBusy] = useState<UdfEditorFormat | null>(null);
+  const [confirmNew, setConfirmNew] = useState(false);
+  const [pendingImport, setPendingImport] = useState<File | null>(null);
+  const [sizeDraft, setSizeDraft] = useState('12');
+  const [lastHighlight, setLastHighlight] = useState('#FFFF00');
+  const [lastColor, setLastColor] = useState('#000000');
+  const [previousColors, setPreviousColors] = useState<string[]>([]);
+  const [showMarks, setShowMarks] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchReplacement, setSearchReplacement] = useState('');
+  const [searchWholeWord, setSearchWholeWord] = useState(false);
+  const [searchCaseSensitive, setSearchCaseSensitive] = useState(false);
+  const painterRef = useRef<CapturedFormat | null>(null);
+  const [painterActive, setPainterActive] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState<'highlight' | 'color' | null>(
+    null,
+  );
+  const [pageSetupOpen, setPageSetupOpen] = useState(false);
+  const [paragraphOpen, setParagraphOpen] = useState(false);
+  const [paragraphDraft, setParagraphDraft] = useState<ParagraphProperties>({
+    ...EMPTY_PARAGRAPH_PROPERTIES,
+  });
+  const [paragraphAlign, setParagraphAlign] = useState('left');
+  const imageRef = useRef<HTMLInputElement>(null);
+  const importRef = useRef<HTMLInputElement>(null);
+  const marginsRef = useRef(margins);
+  const isPaginatingRef = useRef(false);
+  const paginationFrameRef = useRef<number | null>(null);
+  const paginationRef = useRef<((instance: import('@tiptap/react').Editor) => void) | null>(null);
+
+  const editor = useEditor({
+    extensions: [
+      StarterKit.configure({
+        document: false,
+        paragraph: false,
+        heading: false,
+        bulletList: false,
+        orderedList: false,
+        link: { openOnClick: false },
+        trailingNode: false,
+      }),
+      EditorDocument,
+      Page,
+      TemplateParagraph,
+      TemplateHeading.configure({ levels: [1, 2, 3, 4, 5, 6] }),
+      TextStyle,
+      FontSize,
+      FontFamily,
+      Color,
+      Highlight.configure({ multicolor: true }),
+      Subscript,
+      Superscript,
+      TextAlign.configure({ types: ['heading', 'paragraph'] }),
+      TemplateTable.configure({
+        resizable: true,
+        lastColumnResizable: false,
+      }),
+      TypedBulletList,
+      TypedOrderedList,
+      TemplateTableRow,
+      TemplateTableCell,
+      TemplateTableHeader,
+      Image.configure({ allowBase64: true, inline: false }),
+      DocumentHeader,
+      DocumentFooter,
+      UdfTab,
+    ],
+    content: initialHtml ? templateToDocument(initialHtml) : EMPTY_DOCUMENT,
+    // Yazarken kendiliğinden biçim oluşturma (markdown) kapalı: ne yazarsan o.
+    enableInputRules: false,
+    enablePasteRules: false,
+    editorProps: {
+      attributes: {
+        class: 'uyap-editor-content',
+        'aria-label': 'Belge içeriği',
+        spellcheck: 'true',
+      },
+      handleKeyDown: (view, event) => {
+        const key = event.key;
+        const mod = event.ctrlKey || event.metaKey;
+
+        // Tab: odak kaçmaz, belgeye sekme eklenir. Shift+Tab girintiyi azaltır.
+        if (key === 'Tab' && !mod && !event.altKey) {
+          event.preventDefault();
+          if (!event.shiftKey) {
+            view.dispatch(view.state.tr.insertText('\t'));
+          }
+          return true;
+        }
+
+        if (/^F\d{1,2}$/.test(key)) {
+          event.preventDefault();
+          return true;
+        }
+
+        if (mod && !event.altKey) {
+          if (!ALLOWED_SHORTCUTS.includes(key.toLowerCase())) {
+            event.preventDefault();
+            event.stopPropagation();
+            return true;
+          }
+          return false;
+        }
+
+        if (event.altKey && (key === 'ArrowLeft' || key === 'ArrowRight')) {
+          event.preventDefault();
+          return true;
+        }
+
+        return false;
+      },
+    },
+    onUpdate: ({ editor: instance, transaction }) => {
+      // Otomatik sayfalama kendi transaction'ını üretir; bu "kullanıcı
+      // değişikliği" sayılmaz (kirli işaretlenmez).
+      if (isPaginatingRef.current) return;
+      setDirty(true);
+      onDirtyChange?.(true);
+      if (!transaction.docChanged) return;
+      // Yazarken sayfa taşarsa içeriği otomatik olarak sonraki A4 sayfaya taşı.
+      paginationRef.current?.(instance);
+    },
+  });
+
+  // Başlangıç içeriği sayfalara böl (render edilmiş şablon tek sayfaya sığmaz).
+  // `paginationRef` kullanılır: ilk sayfalama da "kullanıcı değişikliği"
+  // sayılmasın (kirli işaretlenmesin).
+  useEffect(() => {
+    if (!editor || !initialHtml) return;
+    const frame = window.requestAnimationFrame(() =>
+      paginationRef.current?.(editor),
+    );
+    return () => window.cancelAnimationFrame(frame);
+    // Yalnız ilk yüklemede: sonraki düzenlemeler sayfalamayı tetikler.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editor]);
+
+  // Sayfada değişiklik varken yenileme/kapatma onaya sunulur.
+  useEffect(() => {
+    marginsRef.current = margins;
+  }, [margins]);
+
+  useEffect(() => {
+    if (!dirty) return;
+    const handler = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handler);
+    return () => window.removeEventListener('beforeunload', handler);
+  }, [dirty]);
+
+  // Otomatik sayfalama: her belge değişikliğinde (rAF ile) taşan blokları taşı.
+  paginationRef.current = (instance) => {
+    if (paginationFrameRef.current !== null) {
+      cancelAnimationFrame(paginationFrameRef.current);
+    }
+    paginationFrameRef.current = requestAnimationFrame(() => {
+      paginationFrameRef.current = null;
+      if (isPaginatingRef.current) return;
+      isPaginatingRef.current = true;
+      try {
+        paginatePages(instance, marginsRef.current);
+      } finally {
+        // Kendi dispatch'imizin onUpdate'i yeniden sayfalamayı tetiklemesin.
+        requestAnimationFrame(() => {
+          isPaginatingRef.current = false;
+        });
+      }
+    });
+  };
+
+  // UDF tab durakları: her güncellemeden sonra sekme genişliklerini ölç.
+  useEffect(() => {
+    if (!editor) return;
+    let frame = 0;
+    const run = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        expandUdfTabStops(editor.view.dom);
+      });
+    };
+    run();
+    editor.on('update', run);
+    return () => {
+      cancelAnimationFrame(frame);
+      editor.off('update', run);
+    };
+  }, [editor]);
+
+  const state = useEditorState({
+    editor,
+    selector: ({ editor: instance }) => {
+      const page = instance ? currentPage(instance) : null;
+      const families = instance
+        ? selectionTextStyleValues(instance, 'fontFamily')
+        : [];
+      const sizes = instance ? selectionTextStyleValues(instance, 'fontSize') : [];
+      return {
+        bold: instance?.isActive('bold') ?? false,
+        italic: instance?.isActive('italic') ?? false,
+        underline: instance?.isActive('underline') ?? false,
+        strike: instance?.isActive('strike') ?? false,
+        subscript: instance?.isActive('subscript') ?? false,
+        superscript: instance?.isActive('superscript') ?? false,
+        highlight: instance?.isActive('highlight') ?? false,
+        color: (instance?.getAttributes('textStyle').color as string) ?? '',
+        blockType:
+          instance?.isActive('heading', { level: 1 }) ? 'h1'
+          : instance?.isActive('heading', { level: 2 }) ? 'h2'
+          : instance?.isActive('heading', { level: 3 }) ? 'h3'
+          : instance?.isActive('heading', { level: 4 }) ? 'h4'
+          : instance?.isActive('heading', { level: 5 }) ? 'h5'
+          : instance?.isActive('heading', { level: 6 }) ? 'h6'
+          : 'paragraph',
+        bulletList: instance?.isActive('bulletList') ?? false,
+        orderedList: instance?.isActive('orderedList') ?? false,
+        alignLeft: instance?.isActive({ textAlign: 'left' }) ?? false,
+        alignCenter: instance?.isActive({ textAlign: 'center' }) ?? false,
+        alignRight: instance?.isActive({ textAlign: 'right' }) ?? false,
+        alignJustify: instance?.isActive({ textAlign: 'justify' }) ?? false,
+        canUndo: instance?.can().undo() ?? false,
+        canRedo: instance?.can().redo() ?? false,
+        fontFamily: families.length === 1 ? families[0] : '',
+        fontFamilyMixed: families.length > 1,
+        fontSize: sizes.length === 1 ? sizes[0] : '',
+        fontSizeMixed: sizes.length > 1,
+        table: instance?.isActive('table') ?? false,
+        bulletType:
+          (instance?.getAttributes('bulletList').bulletType as string) ?? '',
+        numberType:
+          (instance?.getAttributes('orderedList').numberType as string) ?? '',
+        orderedStart:
+          (instance?.getAttributes('orderedList').start as number) ?? 1,
+        hasHeader: page?.node.firstChild?.type.name === 'documentHeader',
+        hasFooter: page?.node.lastChild?.type.name === 'documentFooter',
+      };
+    },
+  });
+
+  // Punto alanı imleçteki/ seçimdeki gerçek değeri gösterir (karışık → boş).
+  useEffect(() => {
+    setSizeDraft(
+      state?.fontSizeMixed
+        ? ''
+        : String(state?.fontSize || DEFAULT_FONT_SIZE).replace('pt', ''),
+    );
+  }, [state?.fontSize, state?.fontSizeMixed]);
+
+  // Dışa aktarma/dışa verme yardımcıları (kaydetme uygulamada).
+  const exportHtml = () => (editor ? pagesToExportHtml(editor.getHTML(), 'udf') : '');
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      exportHtml,
+      getMargins: () => marginsRef.current,
+    }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [editor],
+  );
+
+  const canExport = Boolean(port?.exportDocument);
+
+  const commitSize = () => {
+    if (!editor) return;
+    const numeric = Number.parseFloat(sizeDraft.replace(',', '.'));
+    if (!Number.isFinite(numeric) || numeric < 6 || numeric > 72) {
+      setSizeDraft(
+        String(state?.fontSize || DEFAULT_FONT_SIZE).replace('pt', ''),
+      );
+      return;
+    }
+    editor.chain().focus().setFontSize(`${numeric}pt`).run();
+  };
+
+  const run = async (kind: UdfEditorFormat) => {
+    if (!editor || !port?.exportDocument) return;
+    setBusy(kind);
+    setMessage(null);
+    try {
+      const blob = await port.exportDocument({
+        html: pagesToExportHtml(editor.getHTML(), kind),
+        format: kind,
+        title,
+        margins,
+      });
+      downloadBlob(blob, safeFileName(title, kind));
+      setMessage(`${kind.toUpperCase()} indirildi.`);
+    } catch (error) {
+      setMessage(
+        error instanceof Error ? error.message : 'Belge indirilemedi.',
+      );
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  /** "Yeni belge": içerik + meta + sayfa yapısı sıfırlanır (boş A4 sayfa). */
+  const newDocument = () => {
+    if (!editor) return;
+    if (dirty) {
+      setConfirmNew(true);
+      return;
+    }
+    resetDocument();
+  };
+
+  /** "Yeni belge" onaylandı: içerik + meta + sayfa yapısı sıfırlanır. */
+  const resetDocument = () => {
+    if (!editor) return;
+    editor.commands.setContent(EMPTY_DOCUMENT, { emitUpdate: false });
+    setTitle('Belge');
+    setDocumentType('Dilekçe');
+    setMargins({ ...DEFAULT_MARGINS });
+    setDirty(false);
+    onDirtyChange?.(false);
+    setMessage(null);
+  };
+
+  /** `.udf` dosyasını yükler (kirliyse onay alınır). */
+  const applyImport = async (file: File) => {
+    if (!editor) return;
+    try {
+      const imported = await importUdfFile(file);
+      const nextMargins = sanitizeMargins(imported.margins);
+      editor.commands.setContent(
+        templateToDocument(prepareTabText(imported.html)),
+        { emitUpdate: false },
+      );
+      setMargins(nextMargins);
+      marginsRef.current = nextMargins;
+      const name = file.name.replace(/\.udf$/i, '');
+      setTitle(name || 'Belge');
+      setDocumentType(name || 'Belge');
+      setDirty(false);
+      onDirtyChange?.(false);
+      setMessage(`İçe aktarıldı: ${file.name}`);
+      onImported?.({ html: imported.html, margins: nextMargins });
+      window.requestAnimationFrame(() => {
+        paginatePages(editor, nextMargins);
+        expandUdfTabStops(editor.view.dom);
+      });
+    } catch {
+      setMessage('Geçerli bir UDF dosyası değil.');
+    }
+  };
+
+  const chooseImport = (file: File) => {
+    if (dirty) {
+      setPendingImport(file);
+      return;
+    }
+    void applyImport(file);
+  };
+
+  const changeBlockType = (value: string) => {
+    if (!editor) return;
+    if (value === 'paragraph') {
+      editor.chain().focus().setParagraph().run();
+      return;
+    }
+    const level = Number(value.replace('h', '')) as 1 | 2 | 3 | 4 | 5 | 6;
+    editor.chain().focus().toggleHeading({ level }).run();
+  };
+
+  const pickImage = () => imageRef.current?.click();
+
+  const insertImage = async (file: File) => {
+    if (!editor) return;
+    if (file.size > 5 * 1024 * 1024) {
+      setMessage('Görsel 5 MB sınırını aşıyor.');
+      return;
+    }
+    try {
+      const dataUrl = await readFileAsDataUrl(file);
+      const size = await imageSize(dataUrl);
+      editor
+        .chain()
+        .focus()
+        .setImage({
+          src: dataUrl,
+          alt: file.name,
+          title: file.name,
+          ...(size.width ? { width: size.width, height: size.height } : {}),
+        })
+        .run();
+    } catch {
+      setMessage('Görsel eklenemedi.');
+    }
+  };
+
+  const insertHeader = () => {
+    if (!editor) return;
+    const page = currentPage(editor);
+    if (!page) return;
+    if (page.node.firstChild?.type.name === 'documentHeader') {
+      removePageNode(editor, page, 'documentHeader');
+      return;
+    }
+    editor
+      .chain()
+      .focus()
+      .insertContentAt(page.pos + 1, {
+        type: 'documentHeader',
+        content: [{ type: 'paragraph' }],
+      })
+      .run();
+  };
+
+  const insertFooter = () => {
+    if (!editor) return;
+    const page = currentPage(editor);
+    if (!page) return;
+    if (page.node.lastChild?.type.name === 'documentFooter') {
+      removePageNode(editor, page, 'documentFooter');
+      return;
+    }
+    editor
+      .chain()
+      .focus()
+      .insertContentAt(page.pos + page.node.nodeSize - 1, {
+        type: 'documentFooter',
+        content: [{ type: 'paragraph' }],
+      })
+      .run();
+  };
+
+  /**
+   * "Yeni sayfa": imleç gövdedeyse sayfayı ikiye böler (kalan içerik yeni A4
+   * sayfaya geçer); imleç üst/altbilgideyse mevcut sayfanın **ardına** boş bir
+   * A4 sayfa ekler. Her iki durumda üstbilgi/altbilgi kopyalanır.
+   */
+  const newPage = () => {
+    if (!editor) return;
+    const page = currentPage(editor);
+    if (!page) return;
+
+    const headerJSON =
+      page.node.firstChild?.type.name === 'documentHeader'
+        ? page.node.firstChild.toJSON()
+        : null;
+    const footerJSON =
+      page.node.lastChild?.type.name === 'documentFooter'
+        ? page.node.lastChild.toJSON()
+        : null;
+
+    if (cursorInPageChrome(editor)) {
+      // Yeni sayfayı ham transaction ile ekle: `insertContentAt` mevcut açık
+      // düğüme yapıştırıp üstbilgiyi yanlış sayfaya taşıyabiliyor.
+      const pageNode = editor.schema.nodeFromJSON({
+        type: 'page',
+        content: [
+          ...(headerJSON ? [headerJSON] : []),
+          { type: 'paragraph' },
+          ...(footerJSON ? [footerJSON] : []),
+        ],
+      });
+      editor.view.dispatch(
+        editor.state.tr.insert(page.pos + page.node.nodeSize, pageNode),
+      );
+      setDirty(true);
+      return;
+    }
+
+    // Bölmeden sonra yeni sayfa, mevcut sayfanın hemen ardındaki sayfadır.
+    let pageIndex = 0;
+    let seen = 0;
+    editor.state.doc.forEach((node, offset) => {
+      if (offset === page.pos) pageIndex = seen;
+      seen += 1;
+    });
+
+    const { state: current, view } = editor;
+    const splitAt = current.selection.from;
+    let tr = current.tr.split(splitAt, 2);
+    if (!pageAtIndex(tr.doc, pageIndex + 1)) {
+      view.dispatch(tr);
+      return;
+    }
+
+    // Bölme sonrası her iki sayfada da üstbilgi/altbilgi bulunmalı. Bölme
+    // altbilgiyi yeni sayfaya taşıdığı için kaynak sayfaya geri eklenir;
+    // kopyalama yalnız eksikse yapılır (mükerrer üstbilgi/altbilgi olmaz).
+    const ensureChrome = (index: number) => {
+      let entry = pageAtIndex(tr.doc, index);
+      if (!entry) return;
+      if (footerJSON && entry.node.lastChild?.type.name !== 'documentFooter') {
+        tr = tr.insert(
+          entry.pos + entry.node.nodeSize - 1,
+          editor.schema.nodeFromJSON(footerJSON),
+        );
+      }
+      entry = pageAtIndex(tr.doc, index);
+      if (entry && headerJSON && entry.node.firstChild?.type.name !== 'documentHeader') {
+        tr = tr.insert(entry.pos + 1, editor.schema.nodeFromJSON(headerJSON));
+      }
+    };
+    ensureChrome(pageIndex);
+    ensureChrome(pageIndex + 1);
+
+    view.dispatch(tr);
+    setDirty(true);
+  };
+
+  const currentParagraphStyle = () => {
+    const { $from } = editor.state.selection;
+    for (let depth = $from.depth; depth > 0; depth -= 1) {
+      const node = $from.node(depth);
+      if (['paragraph', 'heading'].includes(node.type.name)) {
+        return String(node.attrs.style ?? '');
+      }
+    }
+    return '';
+  };
+
+  const openParagraphProperties = () => {
+    const style = currentParagraphStyle();
+    setParagraphDraft(readParagraphProperties(style));
+    const active = ['left', 'center', 'right', 'justify'].find((value) =>
+      editor.isActive({ textAlign: value }),
+    );
+    setParagraphAlign(active ?? 'left');
+    setParagraphOpen(true);
+  };
+
+  const applyParagraphProperties = () => {
+    // Önce hizalama: TextAlign kendi `style` değerini yazar; paragraf stili
+    // sonra uygulanınca mevcut style ile birleşir.
+    editor
+      .chain()
+      .focus()
+      .setTextAlign(paragraphAlign as 'left' | 'center' | 'right' | 'justify')
+      .run();
+    applyParagraphStyle(editor, paragraphStylePatch(paragraphDraft));
+    setParagraphOpen(false);
+    setMessage('Paragraf özellikleri uygulandı.');
+  };
+
+  /** Çok düzeyli deseni mevcut (veya yeni) listeye uygular. */
+  const applyListPattern = (label: string) => {
+    const pattern = LIST_PATTERNS.find((item) => item.label === label);
+    if (!pattern) return;
+    const first = pattern.levels[0];
+    if (!editor.isActive('bulletList') && !editor.isActive('orderedList')) {
+      if (first.kind === 'bullet') {
+        editor.chain().focus().toggleBulletList().run();
+      } else {
+        editor.chain().focus().toggleOrderedList().run();
+      }
+    }
+    const { state, view } = editor;
+    const tr = state.tr;
+    let changed = false;
+
+    const applyLevel = (
+      node: import('@tiptap/pm/model').Node,
+      pos: number,
+      level: number,
+    ) => {
+      const spec: ListLevelType | undefined = pattern.levels[level - 1];
+      if (!spec) return;
+      if (spec.kind === 'bullet' && node.type.name === 'bulletList') {
+        tr.setNodeMarkup(pos, undefined, {
+          ...node.attrs,
+          bulletType: spec.type,
+        });
+        changed = true;
+      }
+      if (spec.kind === 'number' && node.type.name === 'orderedList') {
+        tr.setNodeMarkup(pos, undefined, {
+          ...node.attrs,
+          numberType: spec.type,
+        });
+        changed = true;
+      }
+    };
+
+    // `startPos`: düğümün ilk çocuğunun doküman konumu (doc → 0, diğer → pos+1).
+    const walk = (
+      node: import('@tiptap/pm/model').Node,
+      startPos: number,
+      level: number,
+    ) => {
+      node.forEach((child, offset) => {
+        const childPos = startPos + offset;
+        const isList =
+          child.type.name === 'bulletList' || child.type.name === 'orderedList';
+        if (isList) {
+          applyLevel(child, childPos, level + 1);
+          walk(child, childPos + 1, level + 1);
+        } else {
+          walk(child, childPos + 1, level);
+        }
+      });
+    };
+
+    walk(state.doc, 0, 0);
+    if (changed) view.dispatch(tr);
+    editor.chain().focus().run();
+    setMessage(`Liste deseni uygulandı: ${pattern.label}`);
+  };
+
+  const rememberColor = (color: string) =>
+    setPreviousColors((current) =>
+      [color, ...current.filter((item) => item !== color)].slice(0, 6),
+    );
+
+  const formatPainter = () => {
+    if (!editor) return;
+    if (painterActive && painterRef.current) {
+      applyFormat(editor, painterRef.current);
+      painterRef.current = null;
+      setPainterActive(false);
+      return;
+    }
+    painterRef.current = captureFormat(editor);
+    setPainterActive(true);
+    setMessage(
+      'Biçim kopyalandı; hedef metni seçip Biçim Kopyala’ya tekrar basın (Esc iptal).',
+    );
+  };
+
+  const findNext = (direction: 1 | -1) => {
+    if (!editor) return;
+    const matches = matchesFor(editor, searchQuery, {
+      caseSensitive: searchCaseSensitive,
+      wholeWord: searchWholeWord,
+    });
+    const target = selectMatch(editor, matches, direction);
+    setMessage(
+      target ? `${matches.indexOf(target) + 1} / ${matches.length}` : 'Eşleşme bulunamadı.',
+    );
+  };
+
+  const replaceCurrent = () => {
+    if (!editor) return;
+    const { from, to } = editor.state.selection;
+    const match = { from, to };
+    editor.chain().focus().insertContentAt(match, searchReplacement).run();
+  };
+
+  const replaceAll = () => {
+    if (!editor) return;
+    const matches = matchesFor(editor, searchQuery, {
+      caseSensitive: searchCaseSensitive,
+      wholeWord: searchWholeWord,
+    });
+    const count = replaceAllMatches(editor, matches, searchReplacement);
+    setMessage(`${count} eşleşme değiştirildi.`);
+  };
+
+  const setBulletType = (value: string) => {
+    if (!editor) return;
+    if (state?.bulletList) {
+      editor.chain().focus().updateAttributes('bulletList', { bulletType: value }).run();
+    } else {
+      editor
+        .chain()
+        .focus()
+        .toggleBulletList()
+        .updateAttributes('bulletList', { bulletType: value })
+        .run();
+    }
+  };
+
+  const setNumberType = (value: string) => {
+    if (!editor) return;
+    if (state?.orderedList) {
+      editor.chain().focus().updateAttributes('orderedList', { numberType: value }).run();
+    } else {
+      editor
+        .chain()
+        .focus()
+        .toggleOrderedList()
+        .updateAttributes('orderedList', { numberType: value })
+        .run();
+    }
+  };
+
+  const setNumberStart = (value: number) => {
+    if (!editor) return;
+    editor
+      .chain()
+      .focus()
+      .updateAttributes('orderedList', { start: Math.max(1, value) })
+      .run();
+  };
+
+  const changeListLevel = (direction: 1 | -1) => {
+    if (!editor) return;
+    if (direction > 0) editor.chain().focus().sinkListItem('listItem').run();
+    else editor.chain().focus().liftListItem('listItem').run();
+  };
+
+  const setLineSpacing = (value: string) =>
+    applyParagraphStyle(editor, {
+      'line-height': value === '1.0' ? null : value,
+    });
+
+  const toolbarButton = (
+    label: string,
+    active: boolean,
+    onClick: () => void,
+    icon: React.ReactNode,
+    disabled = false,
+  ) => (
+    <button
+      type="button"
+      className={active ? 'uyap-tool active' : 'uyap-tool'}
+      aria-label={label}
+      aria-pressed={active}
+      title={label}
+      disabled={disabled}
+      onClick={onClick}
+    >
+      {icon}
+    </button>
+  );
+
+  const colorControl = (
+    kind: 'highlight' | 'color',
+    last: string,
+    apply: (color: string) => void,
+    clear: () => void,
+  ) => {
+    const active =
+      kind === 'highlight' ? Boolean(state?.highlight) : Boolean(state?.color);
+    const swatch = (hex: string, key: string) => (
+      <button
+        key={key}
+        type="button"
+        role="menuitem"
+        className="uyap-color-swatch"
+        aria-label={hex}
+        title={hex}
+        style={{ background: hex }}
+        onClick={() => {
+          apply(hex);
+          rememberColor(hex);
+          setPaletteOpen(null);
+        }}
+      />
+    );
+    return (
+      <div className="uyap-color-control">
+        <button
+          type="button"
+          className={active ? 'uyap-tool active' : 'uyap-tool'}
+          aria-label={kind === 'highlight' ? 'Vurgu rengi' : 'Yazı rengi'}
+          aria-pressed={active}
+          title={
+            kind === 'highlight'
+              ? 'Son kullanılan vurgu rengini uygula'
+              : 'Son kullanılan yazı rengini uygula'
+          }
+          onClick={() => {
+            apply(last);
+            rememberColor(last);
+          }}
+        >
+          {kind === 'highlight' ? <Highlighter size={16} /> : <Baseline size={16} />}
+          <span className="uyap-color-chip" style={{ background: last }} />
+        </button>
+        <button
+          type="button"
+          className="uyap-tool uyap-color-arrow"
+          aria-label={kind === 'highlight' ? 'Vurgu renkleri' : 'Yazı renkleri'}
+          aria-expanded={paletteOpen === kind}
+          title="Renk paletini aç"
+          onClick={() =>
+            setPaletteOpen((current) => (current === kind ? null : kind))
+          }
+        >
+          <ChevronDown size={13} />
+        </button>
+        {paletteOpen === kind && (
+          <div
+            className="uyap-color-menu"
+            role="menu"
+            onMouseDown={(event) => event.preventDefault()}
+          >
+            <div className="uyap-color-grid">
+              {paletteRows().map((row, rowIndex) =>
+                row.map((color, columnIndex) =>
+                  swatch(color.hex, `${rowIndex}-${columnIndex}-${color.hex}`),
+                ),
+              )}
+            </div>
+            <div className="uyap-color-grid">
+              {MAIN_COLORS.map((color) => swatch(color.hex, color.hex))}
+            </div>
+            {previousColors.length > 0 && (
+              <div className="uyap-color-previous">
+                <span>Önceki renkler</span>
+                <div className="uyap-color-grid">
+                  {previousColors.map((color) => swatch(color, `prev-${color}`))}
+                </div>
+              </div>
+            )}
+            <label className="uyap-color-custom">
+              Tüm renkler
+              <input
+                type="color"
+                aria-label="Tüm renkler"
+                value={last}
+                onChange={(event) => {
+                  apply(event.target.value);
+                  rememberColor(event.target.value);
+                }}
+              />
+            </label>
+            <button
+              type="button"
+              role="menuitem"
+              className="uyap-color-clear"
+              onClick={() => {
+                clear();
+                setPaletteOpen(null);
+              }}
+            >
+              {kind === 'highlight' ? 'Renk Yok (vurguyu kaldır)' : 'Otomatik'}
+            </button>
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  if (!editor) {
+    return <p className="muted">Editör yükleniyor…</p>;
+  }
+
+  return (
+    <>
+      {!embedded && (
+        <div className={headerTitle === null ? 'udf-actions-bar' : 'udf-page-header'}>
+          {headerTitle !== null && (
+            <h1 className="udf-page-title">{headerTitle ?? 'UDF Editör'}</h1>
+          )}
+          <div className="uyap-actions">
+            <Button variant="secondary" onClick={newDocument}>
+              <FilePlus2 size={16} aria-hidden="true" /> Yeni belge
+            </Button>
+            {importEnabled && (
+              <Button
+                variant="secondary"
+                onClick={() => importRef.current?.click()}
+              >
+                <Upload size={16} aria-hidden="true" /> UDF İçe Aktar
+              </Button>
+            )}
+            <input
+              ref={importRef}
+              type="file"
+              accept=".udf,application/udf"
+              hidden
+              aria-label="UDF dosyası seç"
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                if (file) chooseImport(file);
+                event.target.value = '';
+              }}
+            />
+            {canExport && (
+            <Button
+              variant="secondary"
+              disabled={busy !== null}
+              onClick={() => void run('pdf')}
+            >
+              <Download size={16} aria-hidden="true" />
+              {busy === 'pdf' ? 'Hazırlanıyor…' : 'PDF indir'}
+            </Button>
+            )}
+            {canExport && (
+            <Button
+              variant="secondary"
+              disabled={busy !== null}
+              onClick={() => void run('docx')}
+            >
+              <FileType size={16} aria-hidden="true" />
+              {busy === 'docx' ? 'Hazırlanıyor…' : 'DOCX indir'}
+            </Button>
+            )}
+            {canExport && (
+            <Button
+              className="save"
+              disabled={busy !== null}
+              onClick={() => void run('udf')}
+            >
+              <FileDown size={16} aria-hidden="true" />
+              {busy === 'udf' ? 'Hazırlanıyor…' : 'UDF indir'}
+            </Button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {(externalMessage || message) && (
+        <Card>
+          {externalMessage && <p className="error">{externalMessage}</p>}
+          {message && <p className="notice">{message}</p>}
+        </Card>
+      )}
+
+      <div className="uyap-editor" role="group" aria-label="Belge düzenleyici">
+        <div className="uyap-ribbon" role="toolbar" aria-label="Giriş şeridi">
+          <RibbonGroup label="Geçmiş" className="uyap-ribbon-history">
+            <div className="uyap-ribbon-row">
+              {toolbarButton(
+                'Geri al',
+                false,
+                () => editor.chain().focus().undo().run(),
+                <Undo2 size={16} />,
+                !state?.canUndo,
+              )}
+              {toolbarButton(
+                'Yinele',
+                false,
+                () => editor.chain().focus().redo().run(),
+                <Redo2 size={16} />,
+                !state?.canRedo,
+              )}
+            </div>
+          </RibbonGroup>
+
+          <RibbonGroup label="Pano" className="uyap-ribbon-pano">
+            {toolbarButton(
+              'Yapıştır',
+              false,
+              () =>
+                void (async () => {
+                  const result = await pasteClipboard(editor);
+                  if (result === 'denied') {
+                    setMessage('Panoya erişilemedi; Ctrl+V kullanın.');
+                  }
+                })(),
+              <ClipboardPaste size={16} />,
+            )}
+            {toolbarButton(
+              'Kes',
+              false,
+              () => void cutSelection(editor),
+              <Scissors size={16} />,
+              editor.state.selection.empty,
+            )}
+            {toolbarButton(
+              'Kopyala',
+              false,
+              () => void copySelection(editor),
+              <ClipboardCopy size={16} />,
+              editor.state.selection.empty,
+            )}
+            {toolbarButton(
+              'Biçim Kopyala',
+              painterActive,
+              formatPainter,
+              <Paintbrush size={16} />,
+            )}
+          </RibbonGroup>
+
+          <RibbonGroup label="Yazı" className="uyap-ribbon-font">
+            <div className="uyap-ribbon-row">
+              <select
+                className="uyap-block-select"
+                aria-label="Gövde / Stil"
+                title={BLOCK_HINTS[state?.blockType ?? 'paragraph']}
+                value={state?.blockType ?? 'paragraph'}
+                onChange={(event) => changeBlockType(event.target.value)}
+              >
+                {BLOCK_TYPES.map((type) => (
+                  <option key={type.value} value={type.value}>
+                    {type.label}
+                  </option>
+                ))}
+              </select>
+              <FontPicker
+                value={state?.fontFamily || DEFAULT_FONT_FAMILY}
+                mixed={Boolean(state?.fontFamilyMixed)}
+                options={FONT_FAMILY_OPTIONS}
+                onChange={(font) =>
+                  editor.chain().focus().setFontFamily(font).run()
+                }
+              />
+            </div>
+            <div className="uyap-ribbon-row">
+              <div className="uyap-size-box">
+                <input
+                  className="uyap-size-input"
+                  aria-label="Punto (pt)"
+                  title="Punto — hazır değer seçin veya 6–72 arası yazın"
+                  inputMode="decimal"
+                  list="uyap-size-list"
+                  value={sizeDraft}
+                  placeholder={state?.fontSizeMixed ? 'Karışık' : ''}
+                  onChange={(event) => setSizeDraft(event.target.value)}
+                  onBlur={commitSize}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter') {
+                      event.preventDefault();
+                      commitSize();
+                    }
+                  }}
+                />
+                <datalist id="uyap-size-list">
+                  {FONT_SIZES.map((size) => (
+                    <option key={size} value={size.replace('pt', '')} />
+                  ))}
+                </datalist>
+              </div>
+              {toolbarButton(
+                'Puntoyu küçült',
+                false,
+                () => stepFontSize(editor, -1),
+                <AArrowDown size={16} />,
+              )}
+              {toolbarButton(
+                'Puntoyu büyüt',
+                false,
+                () => stepFontSize(editor, 1),
+                <AArrowUp size={16} />,
+              )}
+              {toolbarButton(
+                'Kalın',
+                Boolean(state?.bold),
+                () => editor.chain().focus().toggleBold().run(),
+                <Bold size={16} />,
+              )}
+              {toolbarButton(
+                'İtalik',
+                Boolean(state?.italic),
+                () => editor.chain().focus().toggleItalic().run(),
+                <Italic size={16} />,
+              )}
+              {toolbarButton(
+                'Altı çizili',
+                Boolean(state?.underline),
+                () => editor.chain().focus().toggleUnderline().run(),
+                <UnderlineIcon size={16} />,
+              )}
+              {toolbarButton(
+                'Üstü çizili',
+                Boolean(state?.strike),
+                () => editor.chain().focus().toggleStrike().run(),
+                <Strikethrough size={16} />,
+              )}
+              {toolbarButton(
+                'Alt simge',
+                Boolean(state?.subscript),
+                () => {
+                  const chain = editor.chain().focus();
+                  if (state?.superscript) chain.unsetSuperscript();
+                  chain.toggleSubscript().run();
+                },
+                <SubscriptIcon size={16} />,
+              )}
+              {toolbarButton(
+                'Üst simge',
+                Boolean(state?.superscript),
+                () => {
+                  const chain = editor.chain().focus();
+                  if (state?.subscript) chain.unsetSubscript();
+                  chain.toggleSuperscript().run();
+                },
+                <SuperscriptIcon size={16} />,
+              )}
+              {toolbarButton(
+                'Biçimi temizle',
+                false,
+                () => editor.chain().focus().unsetAllMarks().run(),
+                <RemoveFormatting size={16} />,
+              )}
+              {colorControl(
+                'highlight',
+                lastHighlight,
+                (color) => {
+                  setLastHighlight(color);
+                  editor.chain().focus().setHighlight({ color }).run();
+                },
+                () => editor.chain().focus().unsetHighlight().run(),
+              )}
+              {colorControl(
+                'color',
+                lastColor,
+                (color) => {
+                  setLastColor(color);
+                  editor.chain().focus().setColor(color).run();
+                },
+                () => editor.chain().focus().unsetColor().run(),
+              )}
+              <select
+                className="uyap-compact-select"
+                aria-label="Harf dönüşümü"
+                title="Harf dönüşümü"
+                value=""
+                onChange={(event) => {
+                  const mode = event.target.value as TextCaseMode;
+                  if (mode) applyTextCase(editor, mode);
+                  event.target.value = '';
+                }}
+              >
+                <option value="">Aa</option>
+                {TEXT_CASE_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </RibbonGroup>
+
+          <RibbonGroup label="Paragraf" className="uyap-ribbon-paragraph">
+            <div className="uyap-ribbon-row">
+              <DropdownMenu
+                label="Madde işareti"
+                title="Madde işaretli liste"
+                icon={<List size={16} />}
+              >
+                <MenuItem
+                  active={Boolean(state?.bulletList)}
+                  onSelect={() => editor.chain().focus().toggleBulletList().run()}
+                >
+                  Madde listesi {state?.bulletList ? '(kaldır)' : ''}
+                </MenuItem>
+                {BULLET_TYPES.map((type) => (
+                  <MenuItem
+                    key={type.value}
+                    active={state?.bulletType === type.value}
+                    onSelect={() => setBulletType(type.value)}
+                  >
+                    {type.label}
+                  </MenuItem>
+                ))}
+              </DropdownMenu>
+
+              <DropdownMenu
+                label="Numaralandırma"
+                title="Numaralı liste"
+                icon={<ListOrdered size={16} />}
+              >
+                <MenuItem
+                  active={Boolean(state?.orderedList)}
+                  onSelect={() => editor.chain().focus().toggleOrderedList().run()}
+                >
+                  Numaralı liste {state?.orderedList ? '(kaldır)' : ''}
+                </MenuItem>
+                {NUMBER_TYPES.map((type) => (
+                  <MenuItem
+                    key={type.value}
+                    active={state?.numberType === type.value}
+                    onSelect={() => setNumberType(type.value)}
+                  >
+                    {type.label}
+                  </MenuItem>
+                ))}
+                <label className="uyap-menu-field">
+                  Başlangıç
+                  <input
+                    type="number"
+                    min={1}
+                    aria-label="Numaralandırma başlangıcı"
+                    value={state?.orderedStart ?? 1}
+                    onChange={(event) => setNumberStart(Number(event.target.value))}
+                  />
+                </label>
+                <MenuItem onSelect={() => changeListLevel(1)}>Düzeyi artır</MenuItem>
+                <MenuItem onSelect={() => changeListLevel(-1)}>Düzeyi azalt</MenuItem>
+              </DropdownMenu>
+
+              <DropdownMenu
+                label="Çok düzeyli liste"
+                title="Çok düzeyli liste deseni"
+                icon={<ListTree size={16} />}
+              >
+                {LIST_PATTERNS.map((pattern) => (
+                  <MenuItem
+                    key={pattern.label}
+                    onSelect={() => applyListPattern(pattern.label)}
+                  >
+                    {pattern.label}
+                  </MenuItem>
+                ))}
+              </DropdownMenu>
+
+              {toolbarButton(
+                'Girintiyi azalt',
+                false,
+                () => indentParagraph(editor, -1),
+                <IndentDecrease size={16} />,
+              )}
+              {toolbarButton(
+                'Girintiyi artır',
+                false,
+                () => indentParagraph(editor, 1),
+                <IndentIncrease size={16} />,
+              )}
+            </div>
+            <div className="uyap-ribbon-row">
+              {toolbarButton(
+                'Sola yasla',
+                Boolean(state?.alignLeft),
+                () => editor.chain().focus().setTextAlign('left').run(),
+                <AlignLeft size={16} />,
+              )}
+              {toolbarButton(
+                'Ortala',
+                Boolean(state?.alignCenter),
+                () => editor.chain().focus().setTextAlign('center').run(),
+                <AlignCenter size={16} />,
+              )}
+              {toolbarButton(
+                'Sağa yasla',
+                Boolean(state?.alignRight),
+                () => editor.chain().focus().setTextAlign('right').run(),
+                <AlignRight size={16} />,
+              )}
+              {toolbarButton(
+                'İki yana yasla',
+                Boolean(state?.alignJustify),
+                () => editor.chain().focus().setTextAlign('justify').run(),
+                <AlignJustify size={16} />,
+              )}
+              <DropdownMenu
+                label="Satır aralığı"
+                title="Satır aralığı"
+                icon={<ALargeSmall size={16} />}
+              >
+                {LINE_SPACING_OPTIONS.map((value) => (
+                  <MenuItem key={value} onSelect={() => setLineSpacing(value)}>
+                    {value}
+                  </MenuItem>
+                ))}
+              </DropdownMenu>
+              {toolbarButton(
+                'Paragraf Özellikleri',
+                paragraphOpen,
+                openParagraphProperties,
+                <Settings2 size={16} />,
+              )}
+              {toolbarButton(
+                '¶ Göster/gizle',
+                showMarks,
+                () => setShowMarks((current) => !current),
+                <Pilcrow size={16} />,
+              )}
+            </div>
+          </RibbonGroup>
+
+          <RibbonGroup label="Ekle" className="uyap-ribbon-insert">
+            {toolbarButton(
+              'Resim ekle',
+              false,
+              pickImage,
+              <ImagePlus size={16} />,
+            )}
+            {toolbarButton(
+              'Tablo ekle',
+              false,
+              () =>
+                editor
+                  .chain()
+                  .focus()
+                  .insertTable({ rows: 3, cols: 3, withHeaderRow: true })
+                  .run(),
+              <Table2 size={16} />,
+            )}
+            {toolbarButton(
+              'Sayfa kesmesi (yeni sayfa)',
+              false,
+              newPage,
+              <SeparatorHorizontal size={16} />,
+            )}
+            {toolbarButton(
+              state?.hasHeader ? 'Üstbilgiyi kaldır' : 'Üstbilgi ekle',
+              Boolean(state?.hasHeader),
+              insertHeader,
+              <PanelTop size={16} />,
+            )}
+            {toolbarButton(
+              state?.hasFooter ? 'Altbilgiyi kaldır' : 'Altbilgi ekle',
+              Boolean(state?.hasFooter),
+              insertFooter,
+              <PanelBottom size={16} />,
+            )}
+            {toolbarButton(
+              'Sayfa Yapısı',
+              false,
+              () => setPageSetupOpen(true),
+              <Ruler size={16} />,
+            )}
+            {state?.table && (
+              <>
+                {toolbarButton(
+                  'Satır ekle',
+                  false,
+                  () => editor.chain().focus().addRowAfter().run(),
+                  <Rows3 size={16} />,
+                )}
+                {toolbarButton(
+                  'Sütun ekle',
+                  false,
+                  () => editor.chain().focus().addColumnAfter().run(),
+                  <Columns3 size={16} />,
+                )}
+                {toolbarButton(
+                  'Satır sil',
+                  false,
+                  () => editor.chain().focus().deleteRow().run(),
+                  <Minus size={16} />,
+                )}
+                {toolbarButton(
+                  'Sütun sil',
+                  false,
+                  () => editor.chain().focus().deleteColumn().run(),
+                  <Minus size={16} style={{ transform: 'rotate(90deg)' }} />,
+                )}
+                {toolbarButton(
+                  'Tabloyu sil',
+                  false,
+                  () => editor.chain().focus().deleteTable().run(),
+                  <Trash2 size={16} />,
+                )}
+              </>
+            )}
+          </RibbonGroup>
+
+          <RibbonGroup label="Arama" className="uyap-ribbon-search">
+            <DropdownMenu
+              label="Bul"
+              title="Bul / Değiştir"
+              icon={<Search size={16} />}
+            >
+              <MenuItem onSelect={() => setSearchOpen(true)}>Bul</MenuItem>
+              <MenuItem onSelect={() => setSearchOpen(true)}>Değiştir</MenuItem>
+            </DropdownMenu>
+          </RibbonGroup>
+        </div>
+
+        <input
+          ref={imageRef}
+          type="file"
+          accept="image/*"
+          aria-label="Belgeye resim ekle"
+          hidden
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            if (file) void insertImage(file);
+            event.target.value = '';
+          }}
+        />
+
+        <div className="uyap-paper">
+          <div
+            className={showMarks ? 'uyap-pages show-paragraph-marks' : 'uyap-pages'}
+            style={
+              {
+                '--uyap-mt': `${margins.top}cm`,
+                '--uyap-mb': `${margins.bottom}cm`,
+                '--uyap-ml': `${margins.left}cm`,
+                '--uyap-mr': `${margins.right}cm`,
+              } as CSSProperties
+            }
+          >
+            <EditorContent editor={editor} />
+          </div>
+        </div>
+      </div>
+
+      {searchOpen && (
+        <WorkspaceDialog title="Ara ve değiştir" onClose={() => setSearchOpen(false)}>
+          <div className="grid2">
+            <Input
+              label="Aranan"
+              value={searchQuery}
+              onChange={(event) => setSearchQuery(event.target.value)}
+            />
+            <Input
+              label="Yeni metin"
+              value={searchReplacement}
+              onChange={(event) => setSearchReplacement(event.target.value)}
+            />
+          </div>
+          <div className="uyap-search-options">
+            <label>
+              <input
+                type="checkbox"
+                checked={searchCaseSensitive}
+                onChange={(event) => setSearchCaseSensitive(event.target.checked)}
+              />
+              Büyük/küçük harf duyarlı
+            </label>
+            <label>
+              <input
+                type="checkbox"
+                checked={searchWholeWord}
+                onChange={(event) => setSearchWholeWord(event.target.checked)}
+              />
+              Tam sözcük
+            </label>
+          </div>
+          <div className="document-actions">
+            <Button variant="secondary" onClick={() => findNext(-1)}>
+              Önceki
+            </Button>
+            <Button variant="secondary" onClick={() => findNext(1)}>
+              Sonraki
+            </Button>
+            <Button variant="secondary" onClick={replaceCurrent}>
+              Değiştir
+            </Button>
+            <Button className="save" onClick={replaceAll}>
+              Hepsini değiştir
+            </Button>
+          </div>
+          <div className="document-actions">
+            <Button variant="ghost" onClick={() => setSearchOpen(false)}>
+              Kapat
+            </Button>
+          </div>
+        </WorkspaceDialog>
+      )}
+
+      {paragraphOpen && (
+        <WorkspaceDialog
+          title="Paragraf Özellikleri"
+          onClose={() => setParagraphOpen(false)}
+        >
+          <div className="grid2">
+            <Select
+              label="Satır aralığı"
+              value={paragraphDraft.lineSpacing}
+              options={[
+                { value: '1.0', label: '1.0 (tek)' },
+                { value: '1.15', label: '1.15' },
+                { value: '2.0', label: '2.0 (çift)' },
+                { value: '2.5', label: '2.5' },
+                { value: '3.0', label: '3.0' },
+              ]}
+              onChange={(event) =>
+                setParagraphDraft((current) => ({
+                  ...current,
+                  lineSpacing: event.target.value,
+                }))
+              }
+            />
+            <Select
+              label="Hizalama"
+              value={paragraphAlign}
+              options={[
+                { value: 'left', label: 'Sola yasla' },
+                { value: 'center', label: 'Ortala' },
+                { value: 'right', label: 'Sağa yasla' },
+                { value: 'justify', label: 'İki yana yasla' },
+              ]}
+              onChange={(event) => setParagraphAlign(event.target.value)}
+            />
+            <Input
+              label="Önce (cm)"
+              type="number"
+              min={0}
+              step={0.1}
+              value={paragraphDraft.spaceBeforeCm}
+              onChange={(event) =>
+                setParagraphDraft((current) => ({
+                  ...current,
+                  spaceBeforeCm: Number(event.target.value) || 0,
+                }))
+              }
+            />
+            <Input
+              label="Sonra (cm)"
+              type="number"
+              min={0}
+              step={0.1}
+              value={paragraphDraft.spaceAfterCm}
+              onChange={(event) =>
+                setParagraphDraft((current) => ({
+                  ...current,
+                  spaceAfterCm: Number(event.target.value) || 0,
+                }))
+              }
+            />
+            <Input
+              label="Sol girinti (cm)"
+              type="number"
+              min={0}
+              step={0.1}
+              value={paragraphDraft.leftIndentCm}
+              onChange={(event) =>
+                setParagraphDraft((current) => ({
+                  ...current,
+                  leftIndentCm: Number(event.target.value) || 0,
+                }))
+              }
+            />
+            <Input
+              label="Sağ girinti (cm)"
+              type="number"
+              min={0}
+              step={0.1}
+              value={paragraphDraft.rightIndentCm}
+              onChange={(event) =>
+                setParagraphDraft((current) => ({
+                  ...current,
+                  rightIndentCm: Number(event.target.value) || 0,
+                }))
+              }
+            />
+            <Input
+              label="İlk satır girintisi (cm)"
+              type="number"
+              min={0}
+              step={0.1}
+              value={paragraphDraft.firstLineIndentCm}
+              onChange={(event) =>
+                setParagraphDraft((current) => ({
+                  ...current,
+                  firstLineIndentCm: Number(event.target.value) || 0,
+                }))
+              }
+            />
+            <Input
+              label="Sekme durakları (cm)"
+              value={paragraphDraft.tabStopsCm}
+              hint="Virgülle ayırın; ör. 2.5, 7.5"
+              onChange={(event) =>
+                setParagraphDraft((current) => ({
+                  ...current,
+                  tabStopsCm: event.target.value,
+                }))
+              }
+            />
+          </div>
+          <label className="uyap-search-options">
+            <span>
+              <input
+                type="checkbox"
+                checked={paragraphDraft.hanging}
+                onChange={(event) =>
+                  setParagraphDraft((current) => ({
+                    ...current,
+                    hanging: event.target.checked,
+                  }))
+                }
+              />
+              Asılı girinti (ilk satır negatif)
+            </span>
+          </label>
+          <p className="muted small">
+            Önizleme: ilk satır girintisi {paragraphDraft.firstLineIndentCm} cm,
+            sol {paragraphDraft.leftIndentCm} cm, satır aralığı{' '}
+            {paragraphDraft.lineSpacing}.
+          </p>
+          <div className="document-actions">
+            <Button variant="secondary" onClick={() => setParagraphOpen(false)}>
+              Vazgeç
+            </Button>
+            <Button className="save" onClick={applyParagraphProperties}>
+              Tamam
+            </Button>
+          </div>
+        </WorkspaceDialog>
+      )}
+
+      {pageSetupOpen && (
+        <WorkspaceDialog
+          title="Sayfa Yapısı"
+          onClose={() => setPageSetupOpen(false)}
+        >
+          <p className="muted small">
+            A4 kâğıt; kenar boşlukları tüm sayfalara ve UDF/PDF çıktısına
+            uygulanır.
+          </p>
+          <div className="grid2">
+            {(
+              [
+                ['top', 'Üst (cm)'],
+                ['bottom', 'Alt (cm)'],
+                ['left', 'Sol (cm)'],
+                ['right', 'Sağ (cm)'],
+              ] as Array<[keyof UdfEditorMargins, string]>
+            ).map(([key, label]) => (
+              <Input
+                key={key}
+                label={label}
+                type="number"
+                min={0.5}
+                max={5}
+                step={0.1}
+                value={margins[key]}
+                onChange={(event) => {
+                  const value = Number(event.target.value);
+                  if (!Number.isFinite(value)) return;
+                  setMargins((current) =>
+                    sanitizeMargins({ ...current, [key]: value }),
+                  );
+                }}
+              />
+            ))}
+          </div>
+          <div className="document-actions">
+            <Button
+              variant="secondary"
+              onClick={() => setMargins({ ...DEFAULT_MARGINS })}
+            >
+              Varsayılan
+            </Button>
+            <Button className="save" onClick={() => setPageSetupOpen(false)}>
+              Tamam
+            </Button>
+          </div>
+        </WorkspaceDialog>
+      )}
+
+      <ConfirmDialog
+        open={confirmNew}
+        title="Mevcut belge temizlensin mi?"
+        message="Kaydedilmemiş değişiklikler kaybolacak. Yeni boş belge açılsın mı?"
+        confirmLabel="Temizle"
+        onClose={() => setConfirmNew(false)}
+        onConfirm={() => {
+          setConfirmNew(false);
+          resetDocument();
+        }}
+      />
+
+      <ConfirmDialog
+        open={pendingImport !== null}
+        title="UDF içe aktarılsın mı?"
+        message="Mevcut belgede kaydedilmemiş değişiklikler var. İçe aktarma bu değişiklikleri siler."
+        confirmLabel="İçe aktar"
+        tone="primary"
+        onClose={() => setPendingImport(null)}
+        onConfirm={() => {
+          const file = pendingImport;
+          setPendingImport(null);
+          if (file) void applyImport(file);
+        }}
+      />
+    </>
+  );
+});
+
+interface PagePosition {
+  node: import('@tiptap/pm/model').Node;
+  pos: number;
+}
+
+/** İmlecin bulunduğu A4 sayfa düğümü. */
+function currentPage(editor: {
+  state: import('@tiptap/pm/state').EditorState;
+}): PagePosition | null {
+  const { $from } = editor.state.selection;
+  for (let depth = $from.depth; depth > 0; depth -= 1) {
+    const node = $from.node(depth);
+    if (node.type.name === 'page') {
+      return { node, pos: $from.before(depth) };
+    }
+  }
+  return null;
+}
+
+/** İmleç sayfanın üstbilgi/altbilgi bölümünde mi? */
+function cursorInPageChrome(editor: {
+  state: import('@tiptap/pm/state').EditorState;
+}): boolean {
+  const { $from } = editor.state.selection;
+  for (let depth = $from.depth; depth > 0; depth -= 1) {
+    const name = $from.node(depth).type.name;
+    if (name === 'documentHeader' || name === 'documentFooter') return true;
+    if (name === 'page') return false;
+  }
+  return false;
+}
+
+
+/**
+ * Uzun şablon içeriğini A4 sayfalara böler.
+ *
+ * Her sayfanın görünür içerik yüksekliği ölçülür; taşan bloklar bir sonraki
+ * sayfaya taşınır. Üstbilgi/altbilgi ilk sayfadan diğerlerine kopyalanır.
+ */
+function paginatePages(
+  editor: import('@tiptap/react').Editor,
+  margins: UdfEditorMargins,
+): void {
+  const pxPerCm = 37.7952755906;
+  const maxContentPx = Math.max(200, (29.7 - margins.top - margins.bottom) * pxPerCm);
+
+  for (let guard = 0; guard < 40; guard += 1) {
+    const doc = editor.state.doc;
+    const pageElements = Array.from(
+      editor.view.dom.querySelectorAll('.uyap-page'),
+    ) as HTMLElement[];
+    let changed = false;
+
+    for (let index = 0; index < doc.childCount && !changed; index += 1) {
+      const pageNode = doc.child(index);
+      const element = pageElements[index];
+      if (!element) continue;
+      const style = getComputedStyle(element);
+      const contentTop = element.getBoundingClientRect().top + parseFloat(style.paddingTop);
+      const contentBottom = contentTop + maxContentPx;
+      const children = Array.from(element.children) as HTMLElement[];
+      const overflowIndex = children.findIndex(
+        (child) => child.getBoundingClientRect().bottom > contentBottom + 1,
+      );
+      if (overflowIndex === -1) continue;
+
+      const splitIndex = Math.max(1, overflowIndex);
+      if (splitIndex >= pageNode.childCount) continue;
+
+      let pagePos = 0;
+      for (let i = 0; i < index; i += 1) pagePos += doc.child(i).nodeSize;
+      let childOffset = pagePos + 1;
+      for (let i = 0; i < splitIndex; i += 1) {
+        childOffset += pageNode.child(i).nodeSize;
+      }
+      const moving: unknown[] = [];
+      for (let i = splitIndex; i < pageNode.childCount; i += 1) {
+        moving.push(pageNode.child(i).toJSON());
+      }
+      const newPage = editor.schema.nodeFromJSON({ type: 'page', content: moving });
+      const selectionFrom = editor.state.selection.from;
+      const cursorMoved = selectionFrom >= childOffset;
+      const tr = editor.state.tr;
+      // Önce yeni sayfayı ekle, sonra taşınan blokları kaynaktan sil.
+      tr.insert(pagePos + pageNode.nodeSize, newPage);
+      tr.delete(childOffset, pagePos + pageNode.nodeSize - 1);
+      editor.view.dispatch(tr);
+      if (cursorMoved) {
+        // İmleç taşınan içerikteydi: yeni sayfanın sonuna taşı.
+        const target = pageAtIndex(editor.state.doc, index + 1);
+        if (target) {
+          const end = target.pos + target.node.nodeSize - 1;
+          if (end <= editor.state.doc.content.size) {
+            editor.commands.setTextSelection(end);
+            editor.commands.focus();
+          }
+        }
+      }
+      changed = true;
+    }
+
+    if (!changed) break;
+  }
+
+  // Üstbilgi/altbilgi: ilk sayfada varsa eksik sayfalara kopyala.
+  const doc = editor.state.doc;
+  if (doc.childCount === 0) return;
+  const first = doc.child(0);
+  const headerJSON =
+    first.firstChild?.type.name === 'documentHeader'
+      ? first.firstChild.toJSON()
+      : null;
+  const footerJSON =
+    first.lastChild?.type.name === 'documentFooter'
+      ? first.lastChild.toJSON()
+      : null;
+  if (!headerJSON && !footerJSON) return;
+
+  for (let index = 0; index < doc.childCount; index += 1) {
+    const page = doc.child(index);
+    let tr = editor.state.tr;
+    let pagePos = 0;
+    for (let i = 0; i < index; i += 1) pagePos += doc.child(i).nodeSize;
+    if (
+      footerJSON &&
+      page.lastChild?.type.name !== 'documentFooter'
+    ) {
+      tr = tr.insert(
+        pagePos + page.nodeSize - 1,
+        editor.schema.nodeFromJSON(footerJSON),
+      );
+    }
+    const current = tr.doc.child(index);
+    if (headerJSON && current.firstChild?.type.name !== 'documentHeader') {
+      tr = tr.insert(pagePos + 1, editor.schema.nodeFromJSON(headerJSON));
+    }
+    if (tr.docChanged) editor.view.dispatch(tr);
+  }
+}
+
+/** Belgedeki N. sayfa (transaction sonrası). */
+function pageAtIndex(
+  doc: import('@tiptap/pm/model').Node,
+  index: number,
+): PagePosition | null {
+  let target: PagePosition | null = null;
+  let current = 0;
+  doc.forEach((node, offset) => {
+    if (current === index && node.type.name === 'page') {
+      target = { node, pos: offset };
+    }
+    current += 1;
+  });
+  return target;
+}
+
+/** Sayfa içindeki üstbilgi/altbilgi düğümünü kaldırır. */
+function removePageNode(
+  editor: {
+    chain: () => any;
+  },
+  page: PagePosition,
+  type: 'documentHeader' | 'documentFooter',
+): void {
+  let range: { from: number; to: number } | null = null;
+  page.node.forEach((child, offset) => {
+    if (child.type.name === type) {
+      const from = page.pos + 1 + offset;
+      range = { from, to: from + child.nodeSize };
+    }
+  });
+  if (range) editor.chain().focus().deleteRange(range).run();
+}

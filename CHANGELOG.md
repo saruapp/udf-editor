@@ -1,0 +1,5 @@
+# Changelog
+
+## 0.1.0 (2026-12-13)
+
+- İlk sürüm: A4 UDF editörü, port arayüzü, `.udf` içe aktarma, stil dosyası.

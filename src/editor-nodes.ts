@@ -1,0 +1,288 @@
+import { Node, mergeAttributes } from '@tiptap/core';
+import Paragraph from '@tiptap/extension-paragraph';
+import Heading from '@tiptap/extension-heading';
+import BulletList from '@tiptap/extension-bullet-list';
+import OrderedList from '@tiptap/extension-ordered-list';
+import {
+  Table,
+  TableCell,
+  TableHeader,
+  TableRow,
+} from '@tiptap/extension-table';
+
+/**
+ * Şablon HTML'indeki `class` ve `style` öznitelikleri (ör. `.title`, `.info`,
+ * `style="width:34%"`) TipTap şemasında varsayılan olarak korunmaz. Şablon
+ * düzeni birebir görünsün diye paragraf/başlık/tablo düğümlerine eklenir.
+ */
+const templateAttributes = {
+  class: {
+    default: null as string | null,
+    parseHTML: (element: HTMLElement) => element.getAttribute('class'),
+    renderHTML: (attributes: Record<string, unknown>) =>
+      attributes.class ? { class: attributes.class as string } : {},
+  },
+  style: {
+    default: null as string | null,
+    parseHTML: (element: HTMLElement) => element.getAttribute('style'),
+    renderHTML: (attributes: Record<string, unknown>) =>
+      attributes.style ? { style: attributes.style as string } : {},
+  },
+};
+
+/** Paragraf ölçü öznitelikleri (satır aralığı, aralıklar, girintiler). */
+const measureAttributes = {
+  lineHeight: {
+    default: null as string | null,
+    parseHTML: (element: HTMLElement) => element.style?.lineHeight || null,
+    renderHTML: () => ({}),
+  },
+  spaceBefore: {
+    default: null as string | null,
+    parseHTML: (element: HTMLElement) => element.style?.marginTop || null,
+    renderHTML: () => ({}),
+  },
+  spaceAfter: {
+    default: null as string | null,
+    parseHTML: (element: HTMLElement) => element.style?.marginBottom || null,
+    renderHTML: () => ({}),
+  },
+  indentLeft: {
+    default: null as string | null,
+    parseHTML: (element: HTMLElement) => element.style?.marginLeft || null,
+    renderHTML: () => ({}),
+  },
+  indentRight: {
+    default: null as string | null,
+    parseHTML: (element: HTMLElement) => element.style?.marginRight || null,
+    renderHTML: () => ({}),
+  },
+  indentFirst: {
+    default: null as string | null,
+    parseHTML: (element: HTMLElement) => element.style?.textIndent || null,
+    renderHTML: () => ({}),
+  },
+  tabStops: {
+    default: null as string | null,
+    parseHTML: (element: HTMLElement) =>
+      element.getAttribute('data-tab-stops') ||
+      element.style?.getPropertyValue('tab-stops') ||
+      null,
+    renderHTML: () => ({}),
+  },
+};
+
+/** Paragraf ölçülerini + TextAlign stilini tek `style` değerinde birleştirir. */
+function paragraphHtml(
+  tag: 'p' | 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6',
+  node: { attrs: Record<string, unknown> },
+  HTMLAttributes: Record<string, unknown>,
+): import('@tiptap/pm/model').DOMOutputSpec {
+  const { style: baseStyle, ...rest } = HTMLAttributes;
+  const parts: string[] = [];
+  if (typeof baseStyle === 'string' && baseStyle) parts.push(baseStyle);
+  if (node.attrs.lineHeight) parts.push(`line-height:${node.attrs.lineHeight}`);
+  if (node.attrs.spaceBefore) parts.push(`margin-top:${node.attrs.spaceBefore}`);
+  if (node.attrs.spaceAfter) parts.push(`margin-bottom:${node.attrs.spaceAfter}`);
+  if (node.attrs.indentLeft) parts.push(`margin-left:${node.attrs.indentLeft}`);
+  if (node.attrs.indentRight) parts.push(`margin-right:${node.attrs.indentRight}`);
+  if (node.attrs.indentFirst) parts.push(`text-indent:${node.attrs.indentFirst}`);
+  // `tab-stops` standart dışı bir CSS özelliğidir; `style.cssText` ile
+  // serileştirilirken Chromium tarafından atılır. Bu yüzden `data-*` olarak
+  // taşınır ve dışa aktarımda `style`a çevrilir (editor-pages).
+  const attributes: Record<string, unknown> = parts.length
+    ? { ...rest, style: parts.join('; ') }
+    : { ...rest };
+  if (node.attrs.tabStops) attributes['data-tab-stops'] = node.attrs.tabStops;
+  return [tag, mergeAttributes(attributes), 0];
+}
+
+export const TemplateParagraph = Paragraph.extend({
+  addAttributes() {
+    return {
+      ...this.parent?.(),
+      ...templateAttributes,
+      ...measureAttributes,
+    };
+  },
+  renderHTML({ node, HTMLAttributes }) {
+    return paragraphHtml('p', node, HTMLAttributes);
+  },
+});
+
+export const TemplateHeading = Heading.extend({
+  addAttributes() {
+    return {
+      ...this.parent?.(),
+      ...templateAttributes,
+      ...measureAttributes,
+    };
+  },
+  renderHTML({ node, HTMLAttributes }) {
+    const level = node.attrs.level as number;
+    return paragraphHtml(`h${level}` as 'h1', node, HTMLAttributes);
+  },
+});
+
+export const TemplateTable = Table.extend({
+  addAttributes() {
+    return { ...this.parent?.(), ...templateAttributes };
+  },
+});
+
+export const TemplateTableRow = TableRow.extend({
+  addAttributes() {
+    return { ...this.parent?.(), ...templateAttributes };
+  },
+});
+
+export const TemplateTableCell = TableCell.extend({
+  addAttributes() {
+    return { ...this.parent?.(), ...templateAttributes };
+  },
+});
+
+export const TemplateTableHeader = TableHeader.extend({
+  addAttributes() {
+    return { ...this.parent?.(), ...templateAttributes };
+  },
+});
+
+/**
+ * UYAP Editör sayfa modeli.
+ *
+ * Belge **gerçek A4 sayfalardan** oluşur: her `page` düğümü kenar boşlukları
+ * uygulanmış ayrı bir kâğıttır. Üstbilgi/altbilgi sayfaya aittir; yeni sayfa
+ * açıldığında kopyalanır (Word davranışı).
+ *
+ * js-udf-tools karşılığı: `<header>`, `<footer>` ve sayfalar arası
+ * `page-break-before: always` (dışa aktarımda portal tarafından eklenir).
+ */
+export const Page = Node.create({
+  name: 'page',
+  content: 'block+',
+  defining: true,
+  isolating: true,
+  parseHTML: () => [{ tag: 'section[data-page]' }],
+  renderHTML: ({ HTMLAttributes }) => [
+    'section',
+    mergeAttributes(HTMLAttributes, {
+      'data-page': 'true',
+      class: 'uyap-page',
+    }),
+    0,
+  ],
+});
+
+/** Belge yalnızca sayfalardan oluşur (en az bir sayfa). */
+export const EditorDocument = Node.create({
+  name: 'doc',
+  topNode: true,
+  content: 'page+',
+});
+
+export const DocumentHeader = Node.create({
+  name: 'documentHeader',
+  group: 'block',
+  content: 'block+',
+  defining: true,
+  isolating: true,
+  parseHTML: () => [{ tag: 'header' }],
+  renderHTML: ({ HTMLAttributes }) => [
+    'header',
+    mergeAttributes(HTMLAttributes),
+    0,
+  ],
+});
+
+export const DocumentFooter = Node.create({
+  name: 'documentFooter',
+  group: 'block',
+  content: 'block+',
+  defining: true,
+  isolating: true,
+  parseHTML: () => [{ tag: 'footer' }],
+  renderHTML: ({ HTMLAttributes }) => [
+    'footer',
+    mergeAttributes(HTMLAttributes),
+    0,
+  ],
+});
+
+
+/** UYAP madde işareti türü → CSS list-style-type. */
+export const BULLET_TYPE_CSS: Record<string, string> = {
+  BULLET_TYPE_CIRCLE: 'disc',
+  BULLET_TYPE_SQUARE: 'square',
+  BULLET_TYPE_SQUARE_HOLLOW: 'circle',
+  BULLET_TYPE_ARROW: '"→"',
+  BULLET_TYPE_DIAMOND: '"◆"',
+  BULLET_TYPE_TRIANGLE_RIGHT: '"▸"',
+};
+
+/** UYAP numara biçimi → CSS list-style-type. */
+export const NUMBER_TYPE_CSS: Record<string, string> = {
+  NUMBER_TYPE_NUMBER_DOT: 'decimal',
+  NUMBER_TYPE_NUMBER_DASH: 'decimal',
+  NUMBER_TYPE_NUMBER_PARANTHESE: 'decimal',
+  NUMBER_TYPE_NUMBER_DOT_3: 'decimal',
+  NUMBER_TYPE_ROMAN_BIG_DOT: 'upper-roman',
+  NUMBER_TYPE_ROMAN_SMALL_DOT: 'lower-roman',
+  NUMBER_TYPE_LATIN_BIG_DOT: 'upper-alpha',
+  NUMBER_TYPE_LATIN_SMALL_DOT: 'lower-alpha',
+  NUMBER_TYPE_LATIN_SMALL_PARANTHESE: 'lower-alpha',
+};
+
+/** Madde listesi: `data-bullet-type` + CSS işaret türü. */
+export const TypedBulletList = BulletList.extend({
+  addAttributes() {
+    return {
+      ...this.parent?.(),
+      bulletType: {
+        default: null as string | null,
+        parseHTML: (element: HTMLElement) =>
+          element.getAttribute('data-bullet-type'),
+        renderHTML: (attributes: Record<string, unknown>) =>
+          attributes.bulletType
+            ? { 'data-bullet-type': attributes.bulletType as string }
+            : {},
+      },
+    };
+  },
+  renderHTML({ node, HTMLAttributes }) {
+    const bulletType = node.attrs.bulletType as string | null;
+    const style = bulletType ? BULLET_TYPE_CSS[bulletType] : undefined;
+    return [
+      'ul',
+      mergeAttributes(HTMLAttributes, style ? { style: `list-style-type:${style}` } : {}),
+      0,
+    ];
+  },
+});
+
+/** Numaralı liste: `data-number-type` + CSS numara türü + `start`. */
+export const TypedOrderedList = OrderedList.extend({
+  addAttributes() {
+    return {
+      ...this.parent?.(),
+      numberType: {
+        default: null as string | null,
+        parseHTML: (element: HTMLElement) =>
+          element.getAttribute('data-number-type'),
+        renderHTML: (attributes: Record<string, unknown>) =>
+          attributes.numberType
+            ? { 'data-number-type': attributes.numberType as string }
+            : {},
+      },
+    };
+  },
+  renderHTML({ node, HTMLAttributes }) {
+    const numberType = node.attrs.numberType as string | null;
+    const style = numberType ? NUMBER_TYPE_CSS[numberType] : undefined;
+    return [
+      'ol',
+      mergeAttributes(HTMLAttributes, style ? { style: `list-style-type:${style}` } : {}),
+      0,
+    ];
+  },
+});

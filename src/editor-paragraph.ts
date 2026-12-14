@@ -1,0 +1,123 @@
+/**
+ * Paragraf Özellikleri — stil ayrıştırma ve cm→pt dönüşümü.
+ *
+ * UYAP arayüzü mesafeleri cm gösterir; UDF/CSS punto kullanır.
+ */
+export const CM_TO_PT = 28.3465;
+
+export function cmToPt(value: number): number {
+  return Math.round(value * CM_TO_PT * 100) / 100;
+}
+
+export function ptToCm(value: number): number {
+  return Math.round((value / CM_TO_PT) * 100) / 100;
+}
+
+/** Satır içi stil dizesini anahtar/değer haritasına çevirir. */
+export function parseInlineStyle(style: string | null | undefined): Map<string, string> {
+  const map = new Map<string, string>();
+  String(style ?? '')
+    .split(';')
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .forEach((part) => {
+      const index = part.indexOf(':');
+      if (index === -1) return;
+      map.set(part.slice(0, index).trim(), part.slice(index + 1).trim());
+    });
+  return map;
+}
+
+export function styleToString(map: Map<string, string>): string {
+  return Array.from(map.entries())
+    .map(([key, value]) => `${key}:${value}`)
+    .join(';');
+}
+
+export interface ParagraphProperties {
+  lineSpacing: string;
+  spaceBeforeCm: number;
+  spaceAfterCm: number;
+  leftIndentCm: number;
+  rightIndentCm: number;
+  firstLineIndentCm: number;
+  hanging: boolean;
+  tabStopsCm: string;
+}
+
+export const EMPTY_PARAGRAPH_PROPERTIES: ParagraphProperties = {
+  lineSpacing: '1.0',
+  spaceBeforeCm: 0,
+  spaceAfterCm: 0,
+  leftIndentCm: 0,
+  rightIndentCm: 0,
+  firstLineIndentCm: 0,
+  hanging: false,
+  tabStopsCm: '',
+};
+
+function numericPt(map: Map<string, string>, key: string): number {
+  const value = Number.parseFloat(map.get(key) ?? '');
+  return Number.isFinite(value) ? value : 0;
+}
+
+/** Mevcut paragraf stilinden diyalog değerlerini okur. */
+export function readParagraphProperties(
+  style: string | null | undefined,
+): ParagraphProperties {
+  const map = parseInlineStyle(style);
+  const firstLine = numericPt(map, 'text-indent');
+  const tabStops = map.get('tab-stops') ?? '';
+  const tabsCm = tabStops
+    .split(/[\s,]+/)
+    .map((token) => Number.parseFloat(token))
+    .filter((value) => Number.isFinite(value))
+    .map((pt) => ptToCm(pt))
+    .join(', ');
+  return {
+    lineSpacing: map.get('line-height') ?? '1.0',
+    spaceBeforeCm: ptToCm(numericPt(map, 'margin-top')),
+    spaceAfterCm: ptToCm(numericPt(map, 'margin-bottom')),
+    leftIndentCm: ptToCm(numericPt(map, 'margin-left')),
+    rightIndentCm: ptToCm(numericPt(map, 'margin-right')),
+    firstLineIndentCm: ptToCm(Math.abs(firstLine)),
+    hanging: firstLine < 0,
+    tabStopsCm: tabsCm,
+  };
+}
+
+/** Diyalog değerlerini satır içi stil yamasına çevirir (boş → null). */
+export function paragraphStylePatch(
+  properties: ParagraphProperties,
+): Record<string, string | null> {
+  const patch: Record<string, string | null> = {
+    'line-height':
+      properties.lineSpacing && properties.lineSpacing !== '1.0'
+        ? properties.lineSpacing
+        : null,
+    'margin-top': properties.spaceBeforeCm
+      ? `${cmToPt(properties.spaceBeforeCm)}pt`
+      : null,
+    'margin-bottom': properties.spaceAfterCm
+      ? `${cmToPt(properties.spaceAfterCm)}pt`
+      : null,
+    'margin-left': properties.leftIndentCm
+      ? `${cmToPt(properties.leftIndentCm)}pt`
+      : null,
+    'margin-right': properties.rightIndentCm
+      ? `${cmToPt(properties.rightIndentCm)}pt`
+      : null,
+    'text-indent': properties.firstLineIndentCm
+      ? `${(properties.hanging ? -1 : 1) * cmToPt(properties.firstLineIndentCm)}pt`
+      : null,
+    'tab-stops': properties.tabStopsCm.trim()
+      ? properties.tabStopsCm
+          .split(/[\s,]+/)
+          .map((value) => Number.parseFloat(value))
+          .filter((value) => Number.isFinite(value))
+          .map((cm) => `${cmToPt(cm)}pt`)
+          .join(' ')
+      : null,
+  };
+  return patch;
+}

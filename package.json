@@ -1,0 +1,88 @@
+{
+  "name": "udf-editor",
+  "version": "0.1.0",
+  "description": "UYAP UDF belgeleri i\u00e7in taray\u0131c\u0131da \u00e7al\u0131\u015fan, d\u00fczenlenebilir A4 belge edit\u00f6r\u00fc (React)",
+  "license": "MIT",
+  "type": "module",
+  "main": "dist/index.cjs",
+  "module": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "require": "./dist/index.cjs"
+    },
+    "./styles.css": "./dist/styles.css",
+    "./udf-html": {
+      "types": "./dist/udf-html.d.ts",
+      "import": "./dist/udf-html.js",
+      "require": "./dist/udf-html.cjs"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "sideEffects": [
+    "*.css"
+  ],
+  "scripts": {
+    "build": "tsup",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "lint": "tsc --noEmit",
+    "release": "node scripts/release.mjs",
+    "clean": "rm -rf dist"
+  },
+  "peerDependencies": {
+    "react": ">=18",
+    "react-dom": ">=18"
+  },
+  "dependencies": {
+    "@tiptap/core": "^3.35.2",
+    "@tiptap/extension-bullet-list": "^3.35.2",
+    "@tiptap/extension-heading": "^3.35.2",
+    "@tiptap/extension-paragraph": "^3.35.2",
+    "@tiptap/extension-ordered-list": "^3.35.2",
+    "@tiptap/extension-highlight": "^3.35.2",
+    "@tiptap/extension-image": "^3.35.2",
+    "@tiptap/extension-subscript": "^3.35.2",
+    "@tiptap/extension-superscript": "^3.35.2",
+    "@tiptap/extension-table": "^3.35.2",
+    "@tiptap/extension-text-align": "^3.35.2",
+    "@tiptap/extension-text-style": "^3.35.2",
+    "@tiptap/pm": "^3.35.2",
+    "@tiptap/react": "^3.35.2",
+    "@tiptap/starter-kit": "^3.35.2",
+    "js-udf-tools": "workspace:^",
+    "lucide-react": "1.74.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-react": "^5.0.4",
+    "jsdom": "^25.0.1",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "tsup": "^8.3.5",
+    "typescript": "^5.7.2",
+    "vitest": "^2.1.8"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "keywords": [
+    "udf",
+    "uyap",
+    "editor",
+    "document",
+    "react",
+    "wysiwyg",
+    "tiptap"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/saruapp/udf-editor"
+  },
+  "homepage": "https://github.com/saruapp/udf-editor#readme"
+}

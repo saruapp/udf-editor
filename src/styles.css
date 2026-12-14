@@ -1,0 +1,1052 @@
+/* udf-editor — kendi kendine yeterli stiller (portal token'larına bağımlı değil). */
+.udf-editor-root {
+  --color-border: #d7dbe3;
+  --color-surface: #ffffff;
+  --color-surface-muted: #f4f6f9;
+  --color-text: #1f2937;
+  --color-text-muted: #6b7280;
+  --color-primary: #2563eb;
+  --color-primary-light: #93b4f8;
+  --color-primary-soft: #e8effd;
+  --color-accent: #1d4ed8;
+  --color-success: #15803d;
+  --color-success-soft: #e7f6ec;
+  --color-danger: #b91c1c;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --font-size-xs: 12px;
+  --font-size-sm: 14px;
+  color: var(--color-text);
+}
+
+/* Paket UI primitifleri */
+.udf-btn { display:inline-flex; align-items:center; gap:6px; padding:7px 12px; border:1px solid var(--color-border); border-radius:var(--radius-sm); background:var(--color-surface); color:var(--color-text); font:inherit; font-size:var(--font-size-sm); cursor:pointer; }
+.udf-btn:hover:not(:disabled) { border-color:var(--color-primary-light); background:var(--color-primary-soft); }
+.udf-btn:disabled { opacity:.55; cursor:not-allowed; }
+.udf-btn-secondary { background:var(--color-surface-muted); }
+.udf-btn-danger { background:var(--color-danger); border-color:var(--color-danger); color:#fff; }
+.udf-btn-primary { background:var(--color-primary); border-color:var(--color-primary); color:#fff; }
+.udf-btn-ghost { background:transparent; border-color:transparent; }
+.udf-field { display:flex; flex-direction:column; gap:4px; font-size:var(--font-size-sm); }
+.udf-field-label { color:var(--color-text-muted); font-size:var(--font-size-xs); }
+.udf-field-hint { color:var(--color-text-muted); font-size:var(--font-size-xs); }
+.udf-input, .udf-select { padding:7px 9px; border:1px solid var(--color-border); border-radius:var(--radius-sm); background:var(--color-surface); color:var(--color-text); font:inherit; }
+.udf-checkbox { display:inline-flex; align-items:center; gap:6px; font-size:var(--font-size-sm); }
+.udf-card { border:1px solid var(--color-border); border-radius:var(--radius-md); background:var(--color-surface); padding:16px; margin-bottom:16px; }
+.udf-page-header { display:flex; align-items:flex-start; justify-content:space-between; gap:16px; margin-bottom:16px; flex-wrap:wrap; }
+.udf-page-title { margin:0; font-size:22px; }
+.udf-page-subtitle { margin:4px 0 0; color:var(--color-text-muted); font-size:var(--font-size-sm); }
+.udf-page-actions { display:flex; gap:8px; flex-wrap:wrap; }
+.udf-actions-bar { display:flex; justify-content:flex-end; margin-bottom:12px; }
+.udf-actions { display:flex; gap:8px; justify-content:flex-end; margin-top:12px; }
+.udf-dialog { border:0; border-radius:var(--radius-md); padding:20px; max-width:520px; width:92vw; background:var(--color-surface); color:var(--color-text); }
+.udf-dialog::backdrop { background:rgba(15,23,42,.45); }
+.udf-dialog-wide { max-width:760px; }
+.udf-dialog-heading { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:12px; }
+.udf-dialog-heading h2 { margin:0; font-size:18px; }
+.udf-icon-button { border:0; background:transparent; color:var(--color-text-muted); cursor:pointer; padding:4px; }
+.udf-confirm-body { margin-bottom:12px; }
+.udf-editor-root .muted { color:var(--color-text-muted); }
+.udf-editor-root .small { font-size:var(--font-size-xs); }
+.udf-editor-root .notice { background:var(--color-primary-soft); border:1px solid var(--color-primary-light); border-radius:var(--radius-sm); padding:8px 10px; font-size:var(--font-size-sm); }
+.udf-editor-root .error { color:var(--color-danger); font-size:var(--font-size-sm); }
+.udf-editor-root .grid2 { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+.udf-editor-root .grid3 { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; }
+.udf-editor-root .detail-group { margin:12px 0; }
+.udf-editor-root .detail-group-title { display:block; font-weight:600; margin-bottom:6px; }
+.udf-editor-root .detail-section-title { margin:12px 0 6px; }
+.udf-editor-root .document-actions { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+.udf-editor-root .checkbox-inline { margin-right:12px; }
+.udf-editor-root .uyap-ribbon { flex-wrap: wrap; }
+.udf-editor-root .uyap-editor-content .udf-tab { white-space: pre; }
+.udf-editor-root .uyap-meta { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)) auto; gap:12px; align-items:end; }
+.udf-editor-root .uyap-meta.embedded { grid-template-columns:1fr auto; align-items:center; }
+.udf-editor-root .uyap-meta-copies { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+.udf-editor-root .uyap-meta-action { display:flex; gap:8px; flex-wrap:wrap; }
+.udf-editor-root .uyap-actions { display:flex; gap:8px; flex-wrap:wrap; }
+@media (max-width: 900px) { .udf-editor-root .uyap-meta, .udf-editor-root .grid3 { grid-template-columns:1fr; } .udf-editor-root .grid2 { grid-template-columns:1fr; } }
+
+/* ---------------------------------------------------------------- UYAP editör */
+
+.uyap-actions {
+  display: flex;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.uyap-meta {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr)) auto auto;
+  gap: var(--space-3);
+  align-items: end;
+}
+
+/* Kayıtta eş kopya seçimi (SPEC §9.48): UDF her zaman yazılır. */
+.uyap-meta-copies {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding-bottom: 6px;
+}
+
+@media (max-width: 900px) {
+  .uyap-meta {
+    grid-template-columns: 1fr;
+  }
+  .uyap-meta-action {
+    display: flex;
+  }
+}
+
+.uyap-meta-action {
+  padding-bottom: 2px;
+}
+
+.uyap-editor {
+  margin-top: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  overflow: hidden;
+}
+
+.uyap-toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  display: block;
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-surface);
+}
+
+.uyap-toolbar-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 6px 0;
+  border-bottom: 1px dashed var(--color-border);
+}
+
+.uyap-toolbar-row:last-of-type {
+  border-bottom: 0;
+}
+
+.uyap-tool-group {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding-right: var(--space-2);
+  border-right: 1px solid var(--color-border);
+}
+
+.uyap-tool-group:last-child {
+  border-right: 0;
+}
+
+.uyap-group-label {
+  margin-right: 4px;
+  color: var(--color-text-muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.uyap-font-select,
+.uyap-size-select {
+  height: 34px;
+  padding: 2px 8px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+}
+
+.uyap-font-select {
+  min-width: 150px;
+}
+
+.uyap-size-select {
+  min-width: 74px;
+}
+
+.uyap-size-input {
+  width: 56px;
+  height: 34px;
+  padding: 2px 6px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  text-align: center;
+}
+
+/* Renk kontrolleri: ana düğme + palet oku. */
+.uyap-color-control {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.uyap-color-chip {
+  position: absolute;
+  right: 7px;
+  bottom: 3px;
+  left: 7px;
+  height: 3px;
+  border-radius: 2px;
+  pointer-events: none;
+}
+
+.uyap-color-arrow {
+  width: 22px;
+}
+
+.uyap-color-menu {
+  position: absolute;
+  top: 38px;
+  right: 0;
+  z-index: 20;
+  display: grid;
+  grid-template-columns: repeat(3, 30px);
+  gap: 6px;
+  padding: 8px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-md, 0 8px 20px rgba(15, 23, 42, 0.18));
+}
+
+.uyap-color-swatch {
+  width: 30px;
+  height: 30px;
+  border: 1px solid rgba(15, 23, 42, 0.18);
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+.uyap-color-clear {
+  grid-column: 1 / -1;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-muted, rgba(15, 118, 110, 0.08));
+  color: var(--color-text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.uyap-tool {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text);
+  cursor: pointer;
+}
+
+.uyap-tool:hover:not(:disabled) {
+  background: var(--color-surface-muted, rgba(15, 118, 110, 0.08));
+}
+
+.uyap-tool.active {
+  background: var(--color-primary);
+  border-color: var(--color-primary);
+  color: #fff;
+}
+
+.uyap-tool:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.uyap-font-size {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.uyap-font-size select {
+  min-height: 32px;
+  padding: 2px 6px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+
+.uyap-block-select {
+  max-width: 180px;
+}
+
+/* Seçili paragraf stilinin açıklaması (toolbar içinde). */
+.uyap-block-hint {
+  max-width: 230px;
+  margin-left: 8px;
+  color: var(--color-text-muted);
+  font-size: 12px;
+  line-height: 1.3;
+}
+
+/* Sayfa yapısı — editörün içinde, her zaman görünür. */
+.uyap-page-setup {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px dashed var(--color-border);
+}
+
+.uyap-page-setup-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 700;
+  font-size: 13px;
+}
+
+.uyap-page-setup-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--color-text-muted);
+  font-size: 12px;
+}
+
+.uyap-page-setup-field input {
+  width: 76px;
+  min-height: 34px;
+  padding: 4px 8px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+}
+
+.uyap-paper {
+  padding: 36px 16px;
+  background: #e6eaee;
+  max-height: calc(100vh - 340px);
+  min-height: 520px;
+  overflow: auto;
+}
+
+.uyap-pages {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  gap: 48px;
+  counter-reset: uyap-page;
+}
+
+/* Her `section[data-page]` gerçek bir A4 kâğıttır. */
+.uyap-editor-content {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 48px;
+  width: 100%;
+  padding: 0;
+  background: transparent;
+  color: #111;
+  font-family: 'Times New Roman', Times, serif;
+  font-size: 12pt;
+  line-height: 1.5;
+  outline: none;
+}
+
+.uyap-editor-content .uyap-page {
+  counter-increment: uyap-page;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 21cm;
+  min-height: 29.7cm;
+  padding: var(--uyap-mt, 2.5cm) var(--uyap-mr, 2cm) var(--uyap-mb, 2.5cm)
+    var(--uyap-ml, 2cm);
+  background: #fff;
+  border: 1px solid #d5dde5;
+  border-radius: 2px;
+  box-shadow: 0 14px 30px rgba(15, 23, 42, 0.2);
+}
+
+/* Sayfa numarası yalnız editörde görünür (çıktıya yazılmaz). */
+.uyap-editor-content .uyap-page::after {
+  position: absolute;
+  top: 6px;
+  right: 10px;
+  content: 'Sayfa ' counter(uyap-page);
+  color: #94a3b8;
+  font-family: system-ui, sans-serif;
+  font-size: 8pt;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  pointer-events: none;
+}
+
+/* Altbilgi, içerik kısa olsa da sayfanın en altına yapışır. */
+.uyap-editor-content .uyap-page footer {
+  margin-top: auto;
+}
+
+/* Tablo sütun genişliği sürükleme tutamacı. */
+.uyap-editor-content .column-resize-handle {
+  position: absolute;
+  top: 0;
+  right: -2px;
+  bottom: -2px;
+  width: 4px;
+  background: var(--color-primary);
+  pointer-events: none;
+}
+
+.uyap-editor-content .resize-cursor {
+  cursor: col-resize;
+}
+
+.uyap-editor-content h1 {
+  font-size: 16pt;
+  margin: 0 0 8pt;
+}
+
+.uyap-editor-content h2 {
+  font-size: 14pt;
+  margin: 0 0 8pt;
+}
+
+.uyap-editor-content h3 {
+  font-size: 12.5pt;
+  margin: 0 0 6pt;
+}
+
+.uyap-editor-content p {
+  margin: 0 0 6pt;
+}
+
+.uyap-editor-content ul,
+.uyap-editor-content ol {
+  padding-left: 1.5em;
+  margin: 0 0 6pt;
+}
+
+.uyap-editor-content table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 0 0 8pt;
+}
+
+.uyap-editor-content td,
+.uyap-editor-content th {
+  position: relative;
+  border: 1px solid #333;
+  padding: 4pt 6pt;
+  vertical-align: top;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: normal;
+  /* Global `th`/`td` tablo stillerini (nowrap, uppercase, gri) sıfırla. */
+  background: transparent;
+  color: inherit;
+  font-size: inherit;
+  font-weight: inherit;
+  letter-spacing: normal;
+  text-align: left;
+  text-transform: none;
+}
+
+.uyap-editor-content td p,
+.uyap-editor-content th p {
+  overflow-wrap: anywhere;
+  word-break: normal;
+}
+
+.uyap-editor-content th {
+  background: #f1f5f9;
+  font-weight: 700;
+}
+
+@media (max-width: 900px) {
+  .uyap-toolbar {
+    overflow-x: auto;
+  }
+  .uyap-toolbar-row {
+    flex-wrap: nowrap;
+  }
+
+  .uyap-paper {
+    padding: var(--space-4) 0;
+  }
+  .uyap-editor-content .uyap-page {
+    width: calc(100vw - 32px);
+    max-width: 100%;
+    min-height: 70vh;
+    padding: 1.4cm 1cm;
+    font-size: 11pt;
+  }
+}
+
+/* --------------------------------------------------- UYAP editör: ek bloklar */
+
+.uyap-block-select {
+  min-height: 34px;
+  padding: 2px 8px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-weight: 600;
+  font-size: var(--font-size-sm);
+}
+
+.uyap-editor-content img {
+  max-width: 100%;
+  height: auto;
+}
+
+/* Üstbilgi / altbilgi (UDF'te her sayfada tekrar eder). */
+.uyap-editor-content header,
+.uyap-editor-content footer {
+  position: relative;
+  margin: 0 0 10pt;
+  flex: none;
+  padding: 10pt 8pt 8pt;
+  border: 1px dashed #94a3b8;
+  border-radius: 3pt;
+  background: #f8fafc;
+  color: #334155;
+  font-size: 10pt;
+  line-height: 1.4;
+}
+
+.uyap-editor-content footer {
+  /* Sayfanın en altına iter (içerik kısa olsa bile). */
+  margin-top: auto;
+  margin-bottom: 0;
+}
+
+.uyap-editor-content header::before,
+.uyap-editor-content footer::before {
+  position: absolute;
+  top: -7pt;
+  left: 6pt;
+  padding: 0 4pt;
+  background: #fff;
+  color: #64748b;
+  font-family: system-ui, sans-serif;
+  font-size: 7.5pt;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.uyap-editor-content header::before {
+  content: 'Üstbilgi';
+}
+
+.uyap-editor-content footer::before {
+  content: 'Altbilgi';
+}
+
+/* Sayfa sonu işareti (UDF'te <page-break>). */
+.uyap-editor-content [data-page-break] {
+  position: relative;
+  height: 0;
+  margin: 18pt 0;
+  border-top: 2px dashed #94a3b8;
+}
+
+.uyap-editor-content [data-page-break]::after {
+  content: 'Sayfa sonu';
+  position: absolute;
+  top: -8pt;
+  right: 0;
+  padding: 0 6pt;
+  background: #fff;
+  color: #64748b;
+  font-family: system-ui, sans-serif;
+  font-size: 7.5pt;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+/* Tablo hücresi seçiliyken görünür kenar. */
+.uyap-editor-content .selectedCell::after {
+  position: absolute;
+  inset: 0;
+  background: rgba(15, 118, 110, 0.16);
+  content: '';
+  pointer-events: none;
+}
+
+.uyap-editor-content table {
+  table-layout: fixed;
+}
+
+.uyap-editor-content td,
+.uyap-editor-content th {
+  position: relative;
+  min-width: 40pt;
+}
+
+/* -------------------------------------------- UYAP editör: şablon düzeni sınıfları */
+
+.uyap-editor-content .title {
+  margin-bottom: 18pt;
+  font-size: 13pt;
+  font-weight: bold;
+  text-align: center;
+}
+
+.uyap-editor-content .center-bold {
+  font-weight: bold;
+  text-align: center;
+}
+
+.uyap-editor-content .info,
+.uyap-editor-content .party,
+.uyap-editor-content .meta {
+  font-weight: bold;
+}
+
+.uyap-editor-content .section,
+.uyap-editor-content .section-title {
+  margin-top: 10pt;
+  margin-bottom: 4pt;
+  font-weight: bold;
+}
+
+.uyap-editor-content .item {
+  margin-bottom: 3pt;
+  text-align: justify;
+}
+
+.uyap-editor-content .body {
+  margin-bottom: 6pt;
+  text-align: justify;
+}
+
+.uyap-editor-content .body-bold {
+  margin-bottom: 6pt;
+  font-weight: bold;
+  text-align: justify;
+}
+
+.uyap-editor-content .body-bold-italic {
+  margin-bottom: 6pt;
+  font-style: italic;
+  font-weight: bold;
+  text-align: justify;
+}
+
+.uyap-editor-content .right {
+  text-align: right;
+}
+
+.uyap-editor-content .right-bold {
+  font-weight: bold;
+  text-align: right;
+}
+
+.uyap-editor-content .small {
+  font-size: 10pt;
+}
+
+.uyap-editor-content .small-bold {
+  font-size: 10pt;
+  font-weight: bold;
+}
+
+.uyap-editor-content .kvkk-title {
+  margin-top: 24pt;
+  margin-bottom: 6pt;
+  font-size: 10pt;
+  font-weight: bold;
+  text-align: center;
+}
+
+.uyap-editor-content .kvkk {
+  font-size: 9pt;
+  text-align: justify;
+}
+
+.uyap-editor-content .blank-line {
+  height: 12pt;
+  margin: 0;
+}
+
+.uyap-editor-content .article,
+.uyap-editor-content .article-flush {
+  margin-bottom: 6pt;
+  text-align: justify;
+}
+
+.uyap-editor-content .due-line,
+.uyap-editor-content .sign-line {
+  margin-bottom: 2pt;
+}
+
+/* ------------------------------------------- UYAP editör: genişletilmiş şerit */
+
+.uyap-color-menu {
+  width: max-content;
+  max-width: 340px;
+  grid-template-columns: 1fr;
+}
+
+.uyap-color-grid {
+  display: grid;
+  grid-template-columns: repeat(10, 26px);
+  gap: 4px;
+}
+
+.uyap-color-grid .uyap-color-swatch {
+  width: 26px;
+  height: 26px;
+}
+
+.uyap-color-previous {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--color-border);
+  color: var(--color-text-muted);
+  font-size: 11px;
+}
+
+.uyap-color-custom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--color-border);
+  color: var(--color-text-muted);
+  font-size: 11px;
+}
+
+.uyap-color-custom input[type='color'] {
+  width: 44px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+  background: transparent;
+}
+
+.uyap-search-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  margin: var(--space-3) 0;
+  color: var(--color-text-muted);
+  font-size: 13px;
+}
+
+.uyap-search-options label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* ¶ Göster/gizle — yalnız editör görünümü, çıktıya yazılmaz. */
+.show-paragraph-marks .uyap-editor-content p::after {
+  content: '¶';
+  margin-left: 2px;
+  color: #b6c2cf;
+  font-family: system-ui, sans-serif;
+  font-size: 9pt;
+  pointer-events: none;
+  user-select: none;
+}
+
+.show-paragraph-marks .uyap-editor-content td p::after,
+.show-paragraph-marks .uyap-editor-content th p::after,
+.show-paragraph-marks .uyap-editor-content header p::after,
+.show-paragraph-marks .uyap-editor-content footer p::after {
+  content: none;
+}
+
+/* ------------------------------------------------------------------ UYAP şerit */
+
+.uyap-ribbon-history .uyap-ribbon-row {
+  gap: 2px;
+}
+
+.uyap-ribbon {
+  display: flex;
+  align-items: stretch;
+  gap: 0;
+  margin-top: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md) var(--radius-md) 0 0;
+  background: var(--color-surface);
+}
+
+.uyap-ribbon-group {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 4px 6px 2px;
+  border-right: 1px solid var(--color-border);
+  min-width: 0;
+}
+
+.uyap-ribbon-group:last-child {
+  border-right: 0;
+}
+
+.uyap-ribbon-group-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.uyap-ribbon-row {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  flex-wrap: nowrap;
+  min-height: 36px;
+}
+
+.uyap-ribbon-group-label {
+  margin-top: 2px;
+  color: var(--color-text-muted);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-align: center;
+  text-transform: uppercase;
+}
+
+.uyap-ribbon-pano .uyap-ribbon-group-body,
+.uyap-ribbon-insert .uyap-ribbon-group-body,
+.uyap-ribbon-search .uyap-ribbon-group-body {
+  flex-direction: row;
+  align-items: center;
+  flex-wrap: wrap;
+  max-width: 210px;
+}
+
+.uyap-ribbon .uyap-tool {
+  width: 28px;
+  height: 28px;
+}
+
+.uyap-ribbon .uyap-tool.active {
+  background: var(--color-primary);
+  color: #fff;
+}
+
+.uyap-block-select {
+  max-width: 120px;
+  height: 28px;
+}
+
+.uyap-compact-select {
+  width: 56px;
+  height: 30px;
+  padding: 2px 6px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+}
+
+.uyap-size-box {
+  display: inline-flex;
+  align-items: center;
+}
+
+.uyap-ribbon .uyap-size-input {
+  width: 52px;
+  height: 30px;
+}
+
+/* Yazı tipi seçici */
+.uyap-fontpicker {
+  position: relative;
+  width: 150px;
+  min-width: 150px;
+}
+
+.uyap-fontpicker-button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+  height: 30px;
+  padding: 2px 8px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--color-text);
+  cursor: pointer;
+}
+
+.uyap-fontpicker-value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.uyap-fontpicker-popover {
+  position: absolute;
+  top: 34px;
+  left: 0;
+  z-index: 40;
+  width: 300px;
+  padding: 8px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-md, 0 10px 24px rgba(15, 23, 42, 0.2));
+}
+
+.uyap-fontpicker-search {
+  width: 100%;
+  min-height: 32px;
+  margin-bottom: 6px;
+  padding: 4px 8px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+}
+
+.uyap-fontpicker-list {
+  max-height: 280px;
+  overflow-y: auto;
+}
+
+.uyap-fontpicker-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text);
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.uyap-fontpicker-option.active,
+.uyap-fontpicker-option:hover {
+  background: var(--color-primary-soft, rgba(15, 118, 110, 0.12));
+}
+
+.uyap-fontpicker-sample {
+  color: var(--color-text-muted);
+  font-size: 13px;
+}
+
+/* Şerit menüleri */
+.uyap-menu-root {
+  position: relative;
+  display: inline-flex;
+}
+
+.uyap-menu-button {
+  width: auto !important;
+  min-width: 30px;
+  padding: 0 4px !important;
+  gap: 1px;
+}
+
+.uyap-menu {
+  position: absolute;
+  top: 34px;
+  left: 0;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  min-width: 220px;
+  max-height: 340px;
+  overflow-y: auto;
+  padding: 6px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-md, 0 10px 24px rgba(15, 23, 42, 0.2));
+}
+
+.uyap-menu-item {
+  padding: 6px 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.uyap-menu-item:hover:not(:disabled),
+.uyap-menu-item.active {
+  background: var(--color-primary-soft, rgba(15, 118, 110, 0.12));
+  color: var(--color-primary-strong, var(--color-text));
+}
+
+.uyap-menu-field {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  color: var(--color-text-muted);
+  font-size: 12px;
+}
+
+.uyap-menu-field input {
+  width: 64px;
+  min-height: 28px;
+  padding: 2px 6px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+
+@media (max-width: 1100px) {
+  .uyap-ribbon {
+    flex-wrap: wrap;
+    overflow: visible;
+  }
+  .uyap-ribbon-group {
+    flex: 0 0 auto;
+  }
+  .uyap-ribbon-group-label {
+    display: none;
+  }
+  .uyap-ribbon-row {
+    min-height: 32px;
+  }
+}
+

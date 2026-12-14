@@ -1,0 +1,74 @@
+/** UDF editörünün ortamdan bağımsız tipleri (SPEC udf-editor). */
+
+export type UdfEditorFormat = 'udf' | 'pdf' | 'docx';
+
+/** Sayfa kenar boşlukları (cm). */
+export interface UdfEditorMargins {
+  top: number;
+  bottom: number;
+  left: number;
+  right: number;
+}
+
+/** Şablon: paket yalnız gövde HTML'i ve etiketi bilir. */
+export interface UdfEditorTemplate {
+  /** Şablon anahtarı (ör. `son-tutanak`). */
+  type: string;
+  /** Kullanıcıya gösterilen ad (ör. "Son Tutanak"). */
+  label: string;
+  /** Düzenlenebilir gövde HTML'i. */
+  html: string;
+}
+
+/** Kaydetme sonucu (port sözleşmesi). */
+export interface UdfEditorSavedDocument {
+  id: string;
+  documentType: string;
+  mimeType: string;
+}
+
+export interface UdfEditorSaveResult {
+  document: UdfEditorSavedDocument;
+  companions: UdfEditorSavedDocument[];
+}
+
+export interface UdfEditorExportInput {
+  html: string;
+  format: UdfEditorFormat;
+  title?: string;
+  margins?: Partial<UdfEditorMargins>;
+}
+
+export interface UdfEditorSaveInput {
+  html: string;
+  caseId?: string;
+  documentType: string;
+  companions?: Array<'pdf' | 'docx'>;
+  margins?: Partial<UdfEditorMargins>;
+}
+
+export interface UdfEditorReplaceInput {
+  documentId: string;
+  html: string;
+  companions?: Array<'pdf' | 'docx'>;
+  margins?: Partial<UdfEditorMargins>;
+}
+
+/** Editörün dışarı verdiği imperative arayüz (kaydetme portal/uygulamada). */
+export interface UdfEditorHandle {
+  /** Dışa aktarılacak A4 HTML'i (UDF/PDF/DOCX girdisi). */
+  exportHtml(): string;
+  /** Belgenin kenar boşlukları (cm). */
+  getMargins(): UdfEditorMargins;
+}
+
+/**
+ * Ortam bağlantıları. Paket kendi içinde ağ çağrısı yapmaz.
+ *
+ * Yalnız **indirme** dışa aktarma porta bağlıdır; şablon, dosya seçimi ve
+ * kaydetme gibi ürüne özgü akışlar uygulamada kalır (imperative handle ile).
+ */
+export interface UdfEditorPort {
+  /** HTML → dosya baytları (indirme). Verilmezse indirme gizlenir. */
+  exportDocument?: (input: UdfEditorExportInput) => Promise<Blob>;
+}
