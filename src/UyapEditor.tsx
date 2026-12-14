@@ -680,6 +680,10 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(
     () => ({
       exportHtml,
       getMargins: () => marginsRef.current,
+      insertText: (text: string) => {
+        editor?.chain().focus().insertContent(text).run();
+      },
+      getHtml: () => editor?.getHTML() ?? '',
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [editor],

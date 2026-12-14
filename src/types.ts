@@ -60,6 +60,10 @@ export interface UdfEditorHandle {
   exportHtml(): string;
   /** Belgenin kenar boşlukları (cm). */
   getMargins(): UdfEditorMargins;
+  /** İmleç konumuna düz metin/yer tutucu ekler (ör. `{{dosyaNo}}`). */
+  insertText(text: string): void;
+  /** Düzenlenen gövde HTML'i (A4 sayfa sarmalı olmadan). */
+  getHtml(): string;
 }
 
 /**
