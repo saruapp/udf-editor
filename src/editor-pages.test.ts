@@ -89,17 +89,19 @@ describe('normalizeExportMarks', () => {
 
 
 describe('applyTabStops', () => {
-  it('data-tab-stops değerini style içine taşır', () => {
+  it('data-tab-stops değerini style içine taşır, özniteliği korur', () => {
     expect(
       applyTabStops('<p data-tab-stops="70.87pt 212.6pt">x</p>'),
-    ).toBe('<p style="tab-stops: 70.87pt 212.6pt">x</p>');
+    ).toBe(
+      '<p data-tab-stops="70.87pt 212.6pt" style="tab-stops: 70.87pt 212.6pt">x</p>',
+    );
   });
 
-  it('mevcut style ile birleştirir ve veri özniteliğini kaldırır', () => {
+  it('mevcut style ile birleştirir; Chromium’un atacağı CSS için öznitelik kalır', () => {
     const result = applyTabStops(
       '<p style="text-align: center" data-tab-stops="70.87pt">x</p>',
     );
     expect(result).toContain('text-align: center; tab-stops: 70.87pt');
-    expect(result).not.toContain('data-tab-stops');
+    expect(result).toContain('data-tab-stops="70.87pt"');
   });
 });

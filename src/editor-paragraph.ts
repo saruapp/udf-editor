@@ -61,17 +61,47 @@ function numericPt(map: Map<string, string>, key: string): number {
   return Number.isFinite(value) ? value : 0;
 }
 
-/** Mevcut paragraf stilinden diyalog değerlerini okur. */
+/**
+ * Durak listesini pt'e çözer (toleranslı): virgül/boşluk ayırıcı, `pt` soneki
+ * ve `TabSet` üçlüsü kabul edilir.
+ */
+export function parseTabStopsPt(value: string | null | undefined): number[] {
+  if (!value) return [];
+  return String(value)
+    .split(/[\s,]+/)
+    .map((token) => Number.parseFloat(token))
+    .filter((pt) => Number.isFinite(pt) && pt > 0)
+    .sort((a, b) => a - b);
+}
+
+/** Durakları cm listesine çevirir (diyalog/cetvel gösterimi). */
+export function tabStopsToCm(value: string | null | undefined): number[] {
+  return parseTabStopsPt(value).map((pt) => ptToCm(pt));
+}
+
+/** cm listesini satır içi `tab-stops` değerine çevirir (`70.87pt 212.6pt`). */
+export function tabStopsCssValue(stopsCm: readonly number[]): string {
+  return stopsCm
+    .filter((cm) => Number.isFinite(cm) && cm > 0)
+    .sort((a, b) => a - b)
+    .map((cm) => `${cmToPt(cm)}pt`)
+    .join(' ');
+}
+
+/**
+ * Mevcut paragraf stilinden diyalog değerlerini okur.
+ *
+ * `tabStops` ayrıca verilebilir: editör düğümü durakları `style` yerine
+ * `data-tab-stops` attribute'unda tutar (yeniden açınca kayıtlı görünsün).
+ */
 export function readParagraphProperties(
   style: string | null | undefined,
+  tabStops?: string | null,
 ): ParagraphProperties {
   const map = parseInlineStyle(style);
   const firstLine = numericPt(map, 'text-indent');
-  const tabStops = map.get('tab-stops') ?? '';
-  const tabsCm = tabStops
-    .split(/[\s,]+/)
-    .map((token) => Number.parseFloat(token))
-    .filter((value) => Number.isFinite(value))
+  const tabStopsValue = tabStops || map.get('tab-stops') || '';
+  const tabsCm = parseTabStopsPt(tabStopsValue)
     .map((pt) => ptToCm(pt))
     .join(', ');
   return {

@@ -4,8 +4,11 @@ import {
   cmToPt,
   paragraphStylePatch,
   parseInlineStyle,
+  parseTabStopsPt,
   ptToCm,
   readParagraphProperties,
+  tabStopsCssValue,
+  tabStopsToCm,
 } from './editor-paragraph';
 import { LIST_PATTERNS } from './editor-list-patterns';
 
@@ -77,5 +80,33 @@ describe('çok düzeyli liste desenleri', () => {
 
   it('beşinci desen madde işaretleridir', () => {
     expect(LIST_PATTERNS[4].levels.every((level) => level.kind === 'bullet')).toBe(true);
+  });
+});
+
+describe('sekme durakları — kanonik biçim', () => {
+  it('parseTabStopsPt virgül, boşluk, pt ve TabSet üçlüsünü çözer', () => {
+    expect(parseTabStopsPt('70.87pt 212.6pt')).toEqual([70.87, 212.6]);
+    expect(parseTabStopsPt('36,105')).toEqual([36, 105]);
+    expect(parseTabStopsPt('36.0:0:0,105.0:0:0')).toEqual([36, 105]);
+    expect(parseTabStopsPt('')).toEqual([]);
+  });
+
+  it('tabStopsToCm pt listesini cm’e çevirir', () => {
+    expect(tabStopsToCm('70.87pt 212.6pt')).toEqual([2.5, 7.5]);
+  });
+
+  it('tabStopsCssValue cm listesini pt CSS’ine çevirir (sıralı)', () => {
+    expect(tabStopsCssValue([7.5, 2.5])).toBe('70.87pt 212.6pt');
+    expect(tabStopsCssValue([])).toBe('');
+  });
+
+  it('readParagraphProperties data-tab-stops değerini okur (yeniden açma)', () => {
+    const props = readParagraphProperties('', '70.87pt 212.6pt');
+    expect(props.tabStopsCm).toBe('2.5, 7.5');
+  });
+
+  it('readParagraphProperties style tab-stops değerini okur', () => {
+    const props = readParagraphProperties('tab-stops: 70.87pt 212.6pt');
+    expect(props.tabStopsCm).toBe('2.5, 7.5');
   });
 });

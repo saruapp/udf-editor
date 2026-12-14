@@ -113,8 +113,11 @@ import {
   EMPTY_PARAGRAPH_PROPERTIES,
   paragraphStylePatch,
   readParagraphProperties,
+  tabStopsCssValue,
+  tabStopsToCm,
   type ParagraphProperties,
 } from './editor-paragraph';
+import { EditorRuler } from './editor-ruler';
 import {
   DEFAULT_FONT_FAMILY,
   QUICK_FONT_FAMILIES,
@@ -932,20 +935,51 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(
     setDirty(true);
   };
 
-  const currentParagraphStyle = () => {
+  const currentParagraphAttrs = () => {
     const { $from } = editor.state.selection;
     for (let depth = $from.depth; depth > 0; depth -= 1) {
       const node = $from.node(depth);
       if (['paragraph', 'heading'].includes(node.type.name)) {
-        return String(node.attrs.style ?? '');
+        return {
+          style: String(node.attrs.style ?? ''),
+          tabStops: (node.attrs.tabStops as string | null | undefined) ?? null,
+        };
       }
     }
-    return '';
+    return { style: '', tabStops: null };
+  };
+
+  const currentParagraphStyle = () => currentParagraphAttrs().style;
+
+  const [rulerStops, setRulerStops] = useState<number[]>([]);
+
+  // Cetvel, seçili paragraf(lar)ın duraklarını gösterir (çapa paragraf).
+  useEffect(() => {
+    if (!editor) return;
+    const sync = () =>
+      setRulerStops(tabStopsToCm(currentParagraphAttrs().tabStops));
+    sync();
+    editor.on('selectionUpdate', sync);
+    editor.on('update', sync);
+    return () => {
+      editor.off('selectionUpdate', sync);
+      editor.off('update', sync);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editor]);
+
+  /** Cetvel değişikliği seçimdeki tüm paragraflara uygulanır. */
+  const applyRulerStops = (next: number[]) => {
+    applyParagraphStyle(editor, {
+      'tab-stops': next.length > 0 ? tabStopsCssValue(next) : null,
+    });
+    setRulerStops(next);
+    window.requestAnimationFrame(() => expandUdfTabStops(editor.view.dom));
   };
 
   const openParagraphProperties = () => {
-    const style = currentParagraphStyle();
-    setParagraphDraft(readParagraphProperties(style));
+    const { style, tabStops } = currentParagraphAttrs();
+    setParagraphDraft(readParagraphProperties(style, tabStops));
     const active = ['left', 'center', 'right', 'justify'].find((value) =>
       editor.isActive({ textAlign: value }),
     );
@@ -1779,6 +1813,19 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(
         />
 
         <div className="uyap-paper">
+          <div
+            className="uyap-ruler-shell"
+            style={{
+              paddingLeft: `${margins.left}cm`,
+              paddingRight: `${margins.right}cm`,
+            }}
+          >
+            <EditorRuler
+              stopsCm={rulerStops}
+              onChange={applyRulerStops}
+              widthCm={Math.max(1, 21 - margins.left - margins.right)}
+            />
+          </div>
           <div
             className={showMarks ? 'uyap-pages show-paragraph-marks' : 'uyap-pages'}
             style={

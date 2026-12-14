@@ -1050,3 +1050,97 @@
   }
 }
 
+
+
+/* Sekme cetveli (cm) — seçime uygular; Paragraf Özellikleri ile aynı değer. */
+.uyap-ruler-shell {
+  /* Kâğıt kendi içinde kayar; cetvel üstte sabit kalır (araç çubuğunun altında). */
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  width: 100%;
+  max-width: 21cm;
+  margin: 0 auto;
+  padding-block: 4px;
+  background: #e6eaee;
+}
+
+.uyap-ruler {
+  position: relative;
+  height: 28px;
+  margin: 2px 0 6px;
+  user-select: none;
+}
+
+.uyap-ruler-track {
+  position: relative;
+  height: 100%;
+  border: 1px solid var(--uyap-border, #c9d3df);
+  border-radius: 4px;
+  background: repeating-linear-gradient(
+    90deg,
+    rgba(0, 0, 0, 0.06) 0,
+    rgba(0, 0, 0, 0.06) 1px,
+    transparent 1px,
+    transparent 100%
+  );
+  cursor: copy;
+}
+
+.uyap-ruler-track.is-disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.uyap-ruler-tick {
+  position: absolute;
+  bottom: 0;
+  width: 1px;
+  height: 6px;
+  background: rgba(0, 0, 0, 0.28);
+  font-size: 9px;
+  line-height: 1;
+  color: #5b6572;
+  padding-bottom: 8px;
+  pointer-events: none;
+}
+
+.uyap-ruler-tick.is-major {
+  height: 10px;
+  background: rgba(0, 0, 0, 0.45);
+  font-weight: 700;
+}
+
+.uyap-ruler-stop {
+  position: absolute;
+  top: -4px;
+  width: 12px;
+  height: 12px;
+  margin-left: -6px;
+  padding: 0;
+  border: 1px solid var(--uyap-primary, #3b82f6);
+  border-width: 0 0 0 1px;
+  border-radius: 0;
+  background: transparent;
+  cursor: grab;
+}
+
+.uyap-ruler-stop::before {
+  content: '';
+  position: absolute;
+  top: -2px;
+  left: -4px;
+  border-left: 5px solid transparent;
+  border-right: 5px solid transparent;
+  border-top: 7px solid var(--uyap-primary, #3b82f6);
+}
+
+.uyap-ruler-stop.is-dragging {
+  cursor: grabbing;
+  opacity: 0.7;
+}
+
+.uyap-ruler-stop:focus-visible {
+  outline: 2px solid var(--uyap-primary, #3b82f6);
+  outline-offset: 2px;
+}

@@ -28,7 +28,14 @@ const MARK_STYLES: Record<string, string> = {
   del: 'text-decoration:line-through',
 };
 
-/** `data-tab-stops` → satır içi `style="tab-stops: …"` (UDF/CSS için). */
+/**
+ * `data-tab-stops` → satır içi `style="tab-stops: …"` (UDF/CSS için).
+ *
+ * **Attribute korunur:** `tab-stops` standart dışı bir CSS özelliğidir; Chromium
+ * satır içi stili ayrıştırırken onu **atar** (özellikle PDF öncesi DOM'da).
+ * Tarayıcı ölçüm betiği ve PDF durakları `data-tab-stops` üzerinden okur; UDF
+ * yazıcısı ise `style` metnini okur. Bu yüzden ikisi birlikte yazılır.
+ */
 export function applyTabStops(html: string): string {
   return html.replace(
     /<((?:p|h[1-6]))([^>]*?)\sdata-tab-stops="([^"]*)"([^>]*?)>/g,
@@ -37,9 +44,9 @@ export function applyTabStops(html: string): string {
       const styleMatch = /\sstyle="([^"]*)"/.exec(attrs);
       if (styleMatch) {
         const merged = `${styleMatch[1]}; tab-stops: ${value}`;
-        return `<${tag}${attrs.replace(styleMatch[0], ` style="${merged}"`)}>`;
+        return `<${tag} data-tab-stops="${value}"${attrs.replace(styleMatch[0], ` style="${merged}"`)}>`;
       }
-      return `<${tag}${attrs} style="tab-stops: ${value}">`;
+      return `<${tag} data-tab-stops="${value}"${attrs} style="tab-stops: ${value}">`;
     },
   );
 }

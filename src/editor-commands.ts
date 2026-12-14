@@ -159,21 +159,37 @@ export function applyParagraphStyle(
   patch: Record<string, string | null>,
 ): void {
   const { state, view } = editor;
-  const { from, to } = state.selection;
+  const { from, to, $from } = state.selection;
   const tr = state.tr;
-  const seen = new Set<number>();
-  state.doc.nodesBetween(from, to, (node, position) => {
-    if (!['paragraph', 'heading'].includes(node.type.name)) return;
-    if (seen.has(position)) return;
-    seen.add(position);
-    const attrs: Record<string, unknown> = { ...node.attrs };
+
+  const mergedAttrs = (attrs: Record<string, unknown>): Record<string, unknown> => {
+    const next: Record<string, unknown> = { ...attrs };
     for (const [key, value] of Object.entries(patch)) {
       const attribute = STYLE_TO_ATTRIBUTE[key];
       if (!attribute) continue;
-      attrs[attribute] = value;
+      next[attribute] = value;
     }
-    tr.setNodeMarkup(position, undefined, attrs);
-  });
+    return next;
+  };
+
+  // Cetvel imleçle (daraltılmış seçim) de çalışır: imlecin paragrafına uygula.
+  if (from === to) {
+    for (let depth = $from.depth; depth > 0; depth -= 1) {
+      const node = $from.node(depth);
+      if (!['paragraph', 'heading'].includes(node.type.name)) continue;
+      tr.setNodeMarkup($from.before(depth), undefined, mergedAttrs(node.attrs));
+      break;
+    }
+  } else {
+    const seen = new Set<number>();
+    state.doc.nodesBetween(from, to, (node, position) => {
+      if (!['paragraph', 'heading'].includes(node.type.name)) return;
+      if (seen.has(position)) return;
+      seen.add(position);
+      tr.setNodeMarkup(position, undefined, mergedAttrs(node.attrs));
+    });
+  }
+
   if (tr.docChanged) view.dispatch(tr);
   editor.chain().focus().run();
 }
