@@ -69,10 +69,17 @@ export interface UdfEditorHandle {
 /**
  * Ortam bağlantıları. Paket kendi içinde ağ çağrısı yapmaz.
  *
- * Yalnız **indirme** dışa aktarma porta bağlıdır; şablon, dosya seçimi ve
- * kaydetme gibi ürüne özgü akışlar uygulamada kalır (imperative handle ile).
+ * `.udf` içe aktarma ve `.udf` indirme paketin **sabit** özelliğidir
+ * (tarayıcıda, port'suz). Yalnız PDF/DOCX indirme porta bağlıdır; şablon,
+ * dosya seçimi ve kaydetme gibi ürüne özgü akışlar uygulamada kalır
+ * (imperative handle ile).
  */
 export interface UdfEditorPort {
-  /** HTML → dosya baytları (indirme). Verilmezse indirme gizlenir. */
+  /**
+   * PDF/DOCX → dosya baytları (indirme). `format: 'udf'` buraya çağrılmaz
+   * (paket `.udf`'i kendi üretir). Verilmezse PDF/DOCX düğmeleri gizlenir.
+   */
   exportDocument?: (input: UdfEditorExportInput) => Promise<Blob>;
+  /** Gösterilecek indirme biçimleri (ayrı aç/kapa); varsayılan `['pdf', 'docx']`. */
+  exportFormats?: Array<'pdf' | 'docx'>;
 }

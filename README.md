@@ -39,13 +39,15 @@ kalır; kaydetmek için bileşenin imperative handle'ı kullanılır.
 
 ```ts
 interface UdfEditorPort {
-  /** HTML → dosya baytları (indirme). Verilmezse indirme gizlenir. */
+  /** PDF/DOCX → dosya baytları (indirme). `format: 'udf'` buraya gelmez. */
   exportDocument?: (input: {
     html: string;
     format: 'udf' | 'pdf' | 'docx';
     title?: string;
     margins?: Partial<UdfEditorMargins>;
   }) => Promise<Blob>;
+  /** Gösterilecek indirme biçimleri (ayrı aç/kapa); varsayılan ['pdf', 'docx']. */
+  exportFormats?: Array<'pdf' | 'docx'>;
 }
 
 interface UdfEditorHandle {
@@ -61,8 +63,10 @@ const ref = useRef<UdfEditorHandle>(null);
 await saveCase({ html: ref.current!.exportHtml(), margins: ref.current!.getMargins() });
 ```
 
-Üst barda **Yeni belge · UDF İçe Aktar · PDF/DOCX/UDF indir** bulunur
-(`importEnabled={false}` ile içe aktarma gizlenebilir).
+Üst barda **Yeni belge · UDF İçe Aktar · UDF indir** her zaman bulunur (`.udf`
+içe/dışa aktarma paketin sabit, tarayıcıda çalışan özelliğidir). **PDF indir /
+DOCX indir** yalnız `port.exportDocument` verildiğinde ve `port.exportFormats`
+(varsayılan ikisi de) izin verdiğinde görünür.
 
 ## İçe aktarma
 

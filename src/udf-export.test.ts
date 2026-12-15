@@ -1,0 +1,62 @@
+import { describe, expect, it } from 'vitest';
+import { parseUdf, renderUdfHtml, udfToHtml } from 'js-udf-tools/browser';
+import { exportUdfBytes } from './udf-export';
+
+const MARGINS = { top: 3, right: 2, bottom: 1, left: 1.5 };
+
+const SAMPLE =
+  '<section data-page="true" class="uyap-page">' +
+  '<p class="title">Dilekçe Başlığı</p>' +
+  '<p style="tab-stops:36pt 105pt">Ad:<span class="udf-tab">\t</span>' +
+  'Ali Veli<span class="udf-tab">\t</span>2026/1015</p>' +
+  '<p class="kvkk">KVKK metni ğüşıöçİ</p></section>';
+
+/**
+ * `.udf` dışa aktarma sözleşmesi (docs/UDF_EDITOR.md): editör HTML'i tarayıcıda
+ * UDF ZIP'ine dönüşür; tab durakları, iş-belgesi sınıfları ve marjlar korunur,
+ * betik/uzak kaynaklar temizlenir.
+ */
+describe('exportUdfBytes', () => {
+  it('geçerli UDF ZIP üretir; tab durakları ve içerik korunur', async () => {
+    const bytes = await exportUdfBytes(SAMPLE, MARGINS);
+    expect(bytes[0]).toBe(0x50); // 'P'
+    expect(bytes[1]).toBe(0x4b); // 'K' — ZIP imzası
+
+    const doc = await parseUdf(bytes);
+    const paragraph = doc.elements.find(
+      (element) =>
+        element.type === 'paragraph' &&
+        'contents' in element &&
+        element.contents.some((item) => item.isTab),
+    );
+    expect(paragraph).toBeDefined();
+    if (!paragraph || !('contents' in paragraph)) return;
+    expect(paragraph.tabStops).toBe('36.0:0:0,105.0:0:0');
+    expect(paragraph.contents.filter((item) => item.isTab)).toHaveLength(2);
+
+    const flow = renderUdfHtml(doc, { layout: 'flow' });
+    expect(flow).toContain('Dilekçe Başlığı');
+    expect(flow).toContain('KVKK metni ğüşıöçİ');
+  });
+
+  it('kenar boşluklarını UDF pageFormat’a cm→pt yazar', async () => {
+    const bytes = await exportUdfBytes('<p>x</p>', MARGINS);
+    const html = await udfToHtml(bytes);
+    // top=3cm→85.039pt, right=2cm→56.693pt, bottom=1cm→28.346pt, left=1.5cm→42.52pt
+    expect(html).toContain(
+      'margin:85.03937007874015pt 56.69291338582677pt 28.346456692913385pt 42.519685039370074pt',
+    );
+  });
+
+  it('betik, olay işleyici ve uzak kaynağı temizler', async () => {
+    const bytes = await exportUdfBytes(
+      '<p onclick="alert(1)">Merhaba</p><script>alert(2)</script>' +
+        '<img src="http://evil/x.png">',
+      MARGINS,
+    );
+    const html = await udfToHtml(bytes);
+    expect(html).toContain('Merhaba');
+    expect(html).not.toContain('alert(');
+    expect(html).not.toContain('evil');
+  });
+});

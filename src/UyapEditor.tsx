@@ -77,6 +77,7 @@ import type {
   UdfEditorPort,
 } from './types';
 import { importUdfFile, prepareTabText } from './udf-import';
+import { exportUdfBytes } from './udf-export';
 import { UdfTab } from './editor-tab';
 import { expandUdfTabStops } from 'js-udf-tools/browser';
 import {
@@ -387,8 +388,6 @@ export interface UyapEditorProps {
   externalMessage?: string | null;
   /** Başlıkta gösterilecek ad; `null` ise yalnız aksiyonlar gösterilir. */
   headerTitle?: string | null;
-  /** "UDF İçe Aktar" düğmesi görünsün mü (varsayılan: evet). */
-  importEnabled?: boolean;
   /** İçe aktarma tamamlandığında. */
   onImported?: (document: { html: string; margins: UdfEditorMargins }) => void;
   /** Ortam bağlantıları (yalnız indirme). */
@@ -412,7 +411,6 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(
       initialMargins,
       onDirtyChange,
       externalMessage,
-      importEnabled = true,
       onImported,
       port,
     },
@@ -693,7 +691,11 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(
     [editor],
   );
 
-  const canExport = Boolean(port?.exportDocument);
+  const exportFormats = port?.exportFormats ?? ['pdf', 'docx'];
+  const canExportPdf =
+    Boolean(port?.exportDocument) && exportFormats.includes('pdf');
+  const canExportDocx =
+    Boolean(port?.exportDocument) && exportFormats.includes('docx');
 
   const commitSize = () => {
     if (!editor) return;
@@ -708,16 +710,22 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(
   };
 
   const run = async (kind: UdfEditorFormat) => {
-    if (!editor || !port?.exportDocument) return;
+    if (!editor) return;
+    const exportDocument = port?.exportDocument;
+    if (kind !== 'udf' && !exportDocument) return;
+    const html = pagesToExportHtml(editor.getHTML(), kind);
     setBusy(kind);
     setMessage(null);
     try {
-      const blob = await port.exportDocument({
-        html: pagesToExportHtml(editor.getHTML(), kind),
-        format: kind,
-        title,
-        margins,
-      });
+      let blob: Blob;
+      if (kind === 'udf') {
+        blob = new Blob([Uint8Array.from(await exportUdfBytes(html, margins))], {
+          type: 'application/udf',
+        });
+      } else {
+        if (!exportDocument) return;
+        blob = await exportDocument({ html, format: kind, title, margins });
+      }
       downloadBlob(blob, safeFileName(title, kind));
       setMessage(`${kind.toUpperCase()} indirildi.`);
     } catch (error) {
@@ -1333,14 +1341,12 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(
             <Button variant="secondary" onClick={newDocument}>
               <FilePlus2 size={16} aria-hidden="true" /> Yeni belge
             </Button>
-            {importEnabled && (
-              <Button
-                variant="secondary"
-                onClick={() => importRef.current?.click()}
-              >
-                <Upload size={16} aria-hidden="true" /> UDF İçe Aktar
-              </Button>
-            )}
+            <Button
+              variant="secondary"
+              onClick={() => importRef.current?.click()}
+            >
+              <Upload size={16} aria-hidden="true" /> UDF İçe Aktar
+            </Button>
             <input
               ref={importRef}
               type="file"
@@ -1353,7 +1359,7 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(
                 event.target.value = '';
               }}
             />
-            {canExport && (
+            {canExportPdf && (
             <Button
               variant="secondary"
               disabled={busy !== null}
@@ -1363,7 +1369,7 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(
               {busy === 'pdf' ? 'Hazırlanıyor…' : 'PDF indir'}
             </Button>
             )}
-            {canExport && (
+            {canExportDocx && (
             <Button
               variant="secondary"
               disabled={busy !== null}
@@ -1373,7 +1379,6 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(
               {busy === 'docx' ? 'Hazırlanıyor…' : 'DOCX indir'}
             </Button>
             )}
-            {canExport && (
             <Button
               className="save"
               disabled={busy !== null}
@@ -1382,7 +1387,6 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(
               <FileDown size={16} aria-hidden="true" />
               {busy === 'udf' ? 'Hazırlanıyor…' : 'UDF indir'}
             </Button>
-            )}
           </div>
         </div>
       )}
