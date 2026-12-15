@@ -34,7 +34,6 @@ import {
   ClipboardCopy,
   ClipboardPaste,
   Columns3,
-  Download,
   Eraser,
   FileDown,
   FilePlus2,
@@ -694,12 +693,7 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(
   );
 
   const exportFormats = port?.exportFormats ?? ['pdf', 'docx'];
-  const pdfExport =
-    port?.pdfExport ?? (port?.exportDocument ? 'download' : 'print');
-  const pdfLabel = pdfExport === 'download' ? 'PDF indir' : 'PDF yazdır';
-  const canExportPdf =
-    exportFormats.includes('pdf') &&
-    (pdfExport !== 'download' || Boolean(port?.exportDocument));
+  const canExportPdf = exportFormats.includes('pdf');
   const canExportDocx =
     exportFormats.includes('docx') && Boolean(port?.exportDocument);
 
@@ -719,7 +713,6 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(
     if (!editor) return;
     const exportDocument = port?.exportDocument;
     if (kind === 'docx' && !exportDocument) return;
-    if (kind === 'pdf' && pdfExport === 'download' && !exportDocument) return;
     const html = pagesToExportHtml(editor.getHTML(), kind);
     setBusy(kind);
     setMessage(null);
@@ -729,17 +722,19 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(
         blob = new Blob([Uint8Array.from(await exportUdfBytes(html, margins))], {
           type: 'application/udf',
         });
-      } else if (kind === 'pdf' && typeof pdfExport === 'function') {
-        await pdfExport({ html, format: 'pdf', title, margins });
-      } else if (kind === 'pdf' && pdfExport === 'print') {
-        await printDocument(html, margins);
+      } else if (kind === 'pdf') {
+        if (port?.printPdf) {
+          await port.printPdf({ html, format: 'pdf', title, margins });
+        } else {
+          await printDocument(html, margins);
+        }
       } else {
         if (!exportDocument) return;
         blob = await exportDocument({ html, format: kind, title, margins });
       }
       if (blob) downloadBlob(blob, safeFileName(title, kind));
       setMessage(
-        kind === 'pdf' && pdfExport !== 'download'
+        kind === 'pdf'
           ? 'PDF yazdırma penceresi açıldı.'
           : `${kind.toUpperCase()} indirildi.`,
       );
@@ -1380,12 +1375,8 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(
               disabled={busy !== null}
               onClick={() => void run('pdf')}
             >
-              {pdfExport === 'download' ? (
-                <Download size={16} aria-hidden="true" />
-              ) : (
-                <Printer size={16} aria-hidden="true" />
-              )}
-              {busy === 'pdf' ? 'Hazırlanıyor…' : pdfLabel}
+              <Printer size={16} aria-hidden="true" />
+              {busy === 'pdf' ? 'Hazırlanıyor…' : 'PDF indir'}
             </Button>
             )}
             {canExportDocx && (

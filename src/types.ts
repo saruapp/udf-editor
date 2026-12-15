@@ -67,35 +67,26 @@ export interface UdfEditorHandle {
 }
 
 /**
- * PDF üretim yolu (`'pdf'` biçimi açıkken):
- * - `'print'`: yerleşik tarayıcı print'i (gizli iframe + `window.print`) — sunucusuz.
- * - `'download'`: `exportDocument` üzerinden "PDF indir".
- * - fonksiyon: özel motor (ör. RN/WebView'de `expo-print`).
- */
-export type UdfEditorPdfExport =
-  | 'print'
-  | 'download'
-  | ((input: UdfEditorExportInput) => void | Promise<void>);
-
-/**
  * Ortam bağlantıları. Paket kendi içinde ağ çağrısı yapmaz.
  *
- * `.udf` içe aktarma, `.udf` indirme ve (varsayılan) PDF yazdırma paketin
- * içindedir (tarayıcıda, port'suz). PDF indirme/DOCX indirme ile
- * şablon, dosya seçimi ve kaydetme gibi ürüne özgü akışlar uygulamada kalır
- * (imperative handle ile).
+ * `.udf` içe aktarma ve `.udf` indirme paketin **sabit** özelliğidir
+ * (tarayıcıda, port'suz). **PDF indir** düğmesi yerleşik tarayıcı print'ini
+ * kullanır (sunucusuz; `printPdf` ile özel motor verilebilir); **DOCX indir**
+ * `exportDocument` portuna bağlıdır. Şablon, dosya seçimi ve kaydetme gibi
+ * ürüne özgü akışlar uygulamada kalır (imperative handle ile).
  */
 export interface UdfEditorPort {
-  /**
-   * PDF/DOCX → dosya baytları (indirme). `format: 'udf'` buraya çağrılmaz
-   * (paket `.udf`'i kendi üretir). DOCX düğmesi için gereklidir.
-   */
+  /** DOCX → dosya baytları ("DOCX indir"). `exportDocument` yoksa DOCX düğmesi gizlenir. */
   exportDocument?: (input: UdfEditorExportInput) => Promise<Blob>;
-  /** Gösterilecek indirme biçimleri (ayrı aç/kapa); varsayılan `['pdf', 'docx']`. */
+  /**
+   * Gösterilecek indirme düğmeleri (ayrı aç/kapa); varsayılan `['pdf', 'docx']`.
+   * `'pdf'` → "PDF indir" (tarayıcı print'i), `'docx'` → "DOCX indir" (port gerekir).
+   */
   exportFormats?: Array<'pdf' | 'docx'>;
   /**
-   * PDF motoru; varsayılan: `exportDocument` varsa `'download'`, yoksa `'print'`.
-   * `'print'` her zaman yerleşik tarayıcı print'ini kullanır.
+   * "PDF indir" düğmesinin motoru. Verilmezse yerleşik tarayıcı print'i
+   * (gizli iframe + `window.print`) kullanılır; RN/WebView gibi ortamlar kendi
+   * motorunu verir (ör. `expo-print`).
    */
-  pdfExport?: UdfEditorPdfExport;
+  printPdf?: (input: UdfEditorExportInput) => void | Promise<void>;
 }
