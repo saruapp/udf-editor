@@ -1,26 +1,44 @@
 /* udf-editor — kendi kendine yeterli stiller (portal token'larına bağımlı değil). */
 .udf-editor-root {
-  --color-border: #d7dbe3;
+  --color-border: #e4e4e7;
   --color-surface: #ffffff;
-  --color-surface-muted: #f4f6f9;
-  --color-text: #1f2937;
-  --color-text-muted: #6b7280;
-  --color-primary: #2563eb;
-  --color-primary-light: #93b4f8;
-  --color-primary-soft: #e8effd;
-  --color-accent: #1d4ed8;
-  --color-success: #15803d;
-  --color-success-soft: #e7f6ec;
-  --color-danger: #b91c1c;
+  --color-surface-muted: #f4f4f5;
+  --color-text: #18181b;
+  --color-text-muted: #71717a;
+  --color-primary: #0b7f7f;
+  --color-primary-strong: #096a6a;
+  --color-primary-light: #7fe3e3;
+  --color-primary-soft: #e6fbfb;
+  --color-accent: #096a6a;
+  --color-success: #10b981;
+  --color-success-soft: #f0fdf4;
+  --color-danger: #dc2626;
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
   --space-4: 16px;
-  --radius-sm: 6px;
-  --radius-md: 10px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
   --font-size-xs: 12px;
   --font-size-sm: 14px;
   color: var(--color-text);
+}
+
+/* Koyu tema: site kabuğu `data-theme='dark'` verdiğinde editör de uyar. */
+:root[data-theme='dark'] .udf-editor-root {
+  --color-border: #27272a;
+  --color-surface: #18181b;
+  --color-surface-muted: #1f1f23;
+  --color-text: #f4f4f5;
+  --color-text-muted: #a1a1aa;
+  --color-primary: #0b7f7f;
+  --color-primary-strong: #2dd4bf;
+  --color-primary-light: #5eead4;
+  --color-primary-soft: rgba(20, 184, 166, 0.14);
+  --color-accent: #2dd4bf;
+  --color-success: #34d399;
+  --color-success-soft: rgba(52, 211, 153, 0.12);
+  --color-danger: #f87171;
 }
 
 /* Paket UI primitifleri */
