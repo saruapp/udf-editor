@@ -48,6 +48,12 @@ interface UdfEditorPort {
   }) => Promise<Blob>;
   /** Gösterilecek indirme biçimleri (ayrı aç/kapa); varsayılan ['pdf', 'docx']. */
   exportFormats?: Array<'pdf' | 'docx'>;
+  /**
+   * PDF motoru. 'print' → tarayıcı print'i (sunucusuz "PDF yazdır");
+   * 'download' → exportDocument ("PDF indir"); fonksiyon → özel motor (RN vb.).
+   * Varsayılan: exportDocument varsa 'download', yoksa 'print'.
+   */
+  pdfExport?: 'print' | 'download' | ((input: UdfEditorExportInput) => void | Promise<void>);
 }
 
 interface UdfEditorHandle {
@@ -64,9 +70,10 @@ await saveCase({ html: ref.current!.exportHtml(), margins: ref.current!.getMargi
 ```
 
 Üst barda **Yeni belge · UDF İçe Aktar · UDF indir** her zaman bulunur (`.udf`
-içe/dışa aktarma paketin sabit, tarayıcıda çalışan özelliğidir). **PDF indir /
-DOCX indir** yalnız `port.exportDocument` verildiğinde ve `port.exportFormats`
-(varsayılan ikisi de) izin verdiğinde görünür.
+içe/dışa aktarma paketin sabit, tarayıcıda çalışan özelliğidir). **PDF / DOCX**
+düğmeleri `port.exportFormats` (varsayılan `['pdf', 'docx']`) izin verdiğinde
+görünür. PDF düğmesi `pdfExport` motoruna göre **PDF yazdır** (yerleşik tarayıcı
+print'i veya özel fonksiyon) ya da **PDF indir** (`exportDocument`) olur.
 
 ## İçe aktarma
 

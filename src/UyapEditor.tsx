@@ -50,6 +50,7 @@ import {
   Minus,
   PanelBottom,
   PanelTop,
+  Printer,
   Redo2,
   RemoveFormatting,
   Rows3,
@@ -78,6 +79,7 @@ import type {
 } from './types';
 import { importUdfFile, prepareTabText } from './udf-import';
 import { exportUdfBytes } from './udf-export';
+import { printDocument } from './print-pdf';
 import { UdfTab } from './editor-tab';
 import { expandUdfTabStops } from 'js-udf-tools/browser';
 import {
@@ -692,10 +694,14 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(
   );
 
   const exportFormats = port?.exportFormats ?? ['pdf', 'docx'];
+  const pdfExport =
+    port?.pdfExport ?? (port?.exportDocument ? 'download' : 'print');
+  const pdfLabel = pdfExport === 'download' ? 'PDF indir' : 'PDF yazdır';
   const canExportPdf =
-    Boolean(port?.exportDocument) && exportFormats.includes('pdf');
+    exportFormats.includes('pdf') &&
+    (pdfExport !== 'download' || Boolean(port?.exportDocument));
   const canExportDocx =
-    Boolean(port?.exportDocument) && exportFormats.includes('docx');
+    exportFormats.includes('docx') && Boolean(port?.exportDocument);
 
   const commitSize = () => {
     if (!editor) return;
@@ -712,22 +718,31 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(
   const run = async (kind: UdfEditorFormat) => {
     if (!editor) return;
     const exportDocument = port?.exportDocument;
-    if (kind !== 'udf' && !exportDocument) return;
+    if (kind === 'docx' && !exportDocument) return;
+    if (kind === 'pdf' && pdfExport === 'download' && !exportDocument) return;
     const html = pagesToExportHtml(editor.getHTML(), kind);
     setBusy(kind);
     setMessage(null);
     try {
-      let blob: Blob;
+      let blob: Blob | null = null;
       if (kind === 'udf') {
         blob = new Blob([Uint8Array.from(await exportUdfBytes(html, margins))], {
           type: 'application/udf',
         });
+      } else if (kind === 'pdf' && typeof pdfExport === 'function') {
+        await pdfExport({ html, format: 'pdf', title, margins });
+      } else if (kind === 'pdf' && pdfExport === 'print') {
+        await printDocument(html, margins);
       } else {
         if (!exportDocument) return;
         blob = await exportDocument({ html, format: kind, title, margins });
       }
-      downloadBlob(blob, safeFileName(title, kind));
-      setMessage(`${kind.toUpperCase()} indirildi.`);
+      if (blob) downloadBlob(blob, safeFileName(title, kind));
+      setMessage(
+        kind === 'pdf' && pdfExport !== 'download'
+          ? 'PDF yazdırma penceresi açıldı.'
+          : `${kind.toUpperCase()} indirildi.`,
+      );
     } catch (error) {
       setMessage(
         error instanceof Error ? error.message : 'Belge indirilemedi.',
@@ -1365,8 +1380,12 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(
               disabled={busy !== null}
               onClick={() => void run('pdf')}
             >
-              <Download size={16} aria-hidden="true" />
-              {busy === 'pdf' ? 'Hazırlanıyor…' : 'PDF indir'}
+              {pdfExport === 'download' ? (
+                <Download size={16} aria-hidden="true" />
+              ) : (
+                <Printer size={16} aria-hidden="true" />
+              )}
+              {busy === 'pdf' ? 'Hazırlanıyor…' : pdfLabel}
             </Button>
             )}
             {canExportDocx && (

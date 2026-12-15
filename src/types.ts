@@ -67,19 +67,35 @@ export interface UdfEditorHandle {
 }
 
 /**
+ * PDF üretim yolu (`'pdf'` biçimi açıkken):
+ * - `'print'`: yerleşik tarayıcı print'i (gizli iframe + `window.print`) — sunucusuz.
+ * - `'download'`: `exportDocument` üzerinden "PDF indir".
+ * - fonksiyon: özel motor (ör. RN/WebView'de `expo-print`).
+ */
+export type UdfEditorPdfExport =
+  | 'print'
+  | 'download'
+  | ((input: UdfEditorExportInput) => void | Promise<void>);
+
+/**
  * Ortam bağlantıları. Paket kendi içinde ağ çağrısı yapmaz.
  *
- * `.udf` içe aktarma ve `.udf` indirme paketin **sabit** özelliğidir
- * (tarayıcıda, port'suz). Yalnız PDF/DOCX indirme porta bağlıdır; şablon,
- * dosya seçimi ve kaydetme gibi ürüne özgü akışlar uygulamada kalır
+ * `.udf` içe aktarma, `.udf` indirme ve (varsayılan) PDF yazdırma paketin
+ * içindedir (tarayıcıda, port'suz). PDF indirme/DOCX indirme ile
+ * şablon, dosya seçimi ve kaydetme gibi ürüne özgü akışlar uygulamada kalır
  * (imperative handle ile).
  */
 export interface UdfEditorPort {
   /**
    * PDF/DOCX → dosya baytları (indirme). `format: 'udf'` buraya çağrılmaz
-   * (paket `.udf`'i kendi üretir). Verilmezse PDF/DOCX düğmeleri gizlenir.
+   * (paket `.udf`'i kendi üretir). DOCX düğmesi için gereklidir.
    */
   exportDocument?: (input: UdfEditorExportInput) => Promise<Blob>;
   /** Gösterilecek indirme biçimleri (ayrı aç/kapa); varsayılan `['pdf', 'docx']`. */
   exportFormats?: Array<'pdf' | 'docx'>;
+  /**
+   * PDF motoru; varsayılan: `exportDocument` varsa `'download'`, yoksa `'print'`.
+   * `'print'` her zaman yerleşik tarayıcı print'ini kullanır.
+   */
+  pdfExport?: UdfEditorPdfExport;
 }
