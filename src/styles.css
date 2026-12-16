@@ -360,8 +360,10 @@
 .uyap-paper {
   padding: 6px 16px 28px;
   background: #e6eaee;
-  max-height: calc(100vh - 340px);
-  min-height: 520px;
+  /* Varsayılan alan bir A4 sayfasını (29.7cm) iç dikey scroll olmadan
+     sığdırır; uzun belgelerde kaydırma sayfanın kendisine kalır. */
+  max-height: none;
+  min-height: calc(29.7cm + 40px);
   overflow: auto;
 }
 
