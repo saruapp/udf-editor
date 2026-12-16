@@ -635,15 +635,36 @@
   text-align: center;
 }
 
+.uyap-editor-content .center {
+  text-align: center;
+}
+
 .uyap-editor-content .center-bold {
   font-weight: bold;
   text-align: center;
+}
+
+.uyap-editor-content .label {
+  font-weight: bold;
 }
 
 .uyap-editor-content .info,
 .uyap-editor-content .party,
 .uyap-editor-content .meta {
   font-weight: bold;
+  margin-bottom: 0;
+}
+
+.uyap-editor-content .party {
+  text-decoration: underline;
+}
+
+.uyap-editor-content .signature {
+  font-weight: bold;
+}
+
+.uyap-editor-content .signature-block {
+  margin-top: 10pt;
 }
 
 .uyap-editor-content .section,
@@ -653,13 +674,41 @@
   font-weight: bold;
 }
 
+.uyap-editor-content .subheading {
+  font-weight: bold;
+  text-decoration: underline;
+}
+
+.uyap-editor-content .gap {
+  margin-top: 8pt;
+}
+
+.uyap-editor-content .bold {
+  font-weight: bold;
+}
+
+.uyap-editor-content .italic {
+  font-style: italic;
+}
+
+.uyap-editor-content .bold-italic {
+  font-weight: bold;
+  font-style: italic;
+}
+
+.uyap-editor-content .underline {
+  text-decoration: underline;
+}
+
 .uyap-editor-content .item {
   margin-bottom: 3pt;
+  text-indent: 1.25cm;
   text-align: justify;
 }
 
 .uyap-editor-content .body {
-  margin-bottom: 6pt;
+  margin-bottom: 3pt;
+  text-indent: 1.25cm;
   text-align: justify;
 }
 
@@ -695,7 +744,7 @@
 }
 
 .uyap-editor-content .kvkk-title {
-  margin-top: 24pt;
+  margin-top: 12pt;
   margin-bottom: 6pt;
   font-size: 10pt;
   font-weight: bold;
@@ -710,6 +759,10 @@
 .uyap-editor-content .blank-line {
   height: 12pt;
   margin: 0;
+}
+
+.uyap-editor-content .blank {
+  height: 10pt;
 }
 
 .uyap-editor-content .article,
