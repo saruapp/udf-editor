@@ -1,3 +1,7 @@
+## 0.3.2 (2026-12-16)
+
+- Editör alanı (`.uyap-paper`) varsayılan olarak A4 sayfası boyutunda: `max-height` ekran sınırı kaldırıldı, `min-height: calc(29.7cm + 40px)`; A4 sayfa bileşen içinde iç dikey scroll olmadan sığar.
+
 ## 0.3.1 (2026-12-15)
 
 - Sürüm 0.3.1
