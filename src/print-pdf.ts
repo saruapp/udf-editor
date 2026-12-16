@@ -1,4 +1,5 @@
 import {
+  DOCUMENT_SPACING,
   injectTabStopScript,
   sanitizeEditorHtml,
   wrapEditorHtml,
@@ -15,7 +16,11 @@ export function buildPrintDocument(
   html: string,
   margins: UdfEditorMargins,
 ): string {
-  const prepared = wrapEditorHtml(sanitizeEditorHtml(html.trim()), margins);
+  const prepared = wrapEditorHtml(
+    sanitizeEditorHtml(html.trim()),
+    margins,
+    DOCUMENT_SPACING,
+  );
   return injectTabStopScript(prepared);
 }
 

@@ -59,4 +59,22 @@ describe('exportUdfBytes', () => {
     expect(html).not.toContain('alert(');
     expect(html).not.toContain('evil');
   });
+
+  it('tek satır aralığı (1.0) ve 6pt paragraf boşluğu uygular (DOCUMENT_SPACING)', async () => {
+    const bytes = await exportUdfBytes(
+      '<p>Birinci satır</p><p>İkinci satır</p>',
+      MARGINS,
+    );
+    const doc = await parseUdf(bytes);
+    const paragraphs = doc.elements.filter(
+      (element) => element.type === 'paragraph',
+    );
+    expect(paragraphs.length).toBeGreaterThanOrEqual(2);
+    for (const paragraph of paragraphs) {
+      if (paragraph.type !== 'paragraph') continue;
+      // 1.0 çarpanı UDF'te LineSpacing niteliği yazmaz.
+      expect(paragraph.lineSpacing).toBeUndefined();
+      expect(paragraph.spaceAfter).toBe(6);
+    }
+  });
 });

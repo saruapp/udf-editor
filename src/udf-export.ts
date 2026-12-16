@@ -1,4 +1,5 @@
 import {
+  DOCUMENT_SPACING,
   htmlToUdfBytes,
   sanitizeEditorHtml,
   wrapEditorHtml,
@@ -21,6 +22,10 @@ export async function exportUdfBytes(
   html: string,
   margins: UdfEditorMargins,
 ): Promise<Uint8Array> {
-  const prepared = wrapEditorHtml(sanitizeEditorHtml(html.trim()), margins);
+  const prepared = wrapEditorHtml(
+    sanitizeEditorHtml(html.trim()),
+    margins,
+    DOCUMENT_SPACING,
+  );
   return htmlToUdfBytes(prepared, { margins });
 }

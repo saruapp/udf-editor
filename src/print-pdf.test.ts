@@ -42,6 +42,7 @@ describe('buildPrintDocument', () => {
     );
     const doc = buildPrintDocument(exportHtml, MARGINS);
     expect(doc).toContain('@page { size: A4; margin: 2.5cm 1.5cm 2.5cm 1.5cm; }');
+    expect(doc).toContain('p { margin: 0 0 6pt; line-height: 1; }');
     expect(doc).toContain('page-break-after: always');
     expect(doc).toContain('data-udf-tab-stop-script');
     expect(doc).toContain('Başlık');
