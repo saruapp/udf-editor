@@ -107,6 +107,7 @@ import {
 } from './editor-nodes';
 import { EMPTY_DOCUMENT, findTemplate, templateToDocument } from './editor-templates';
 import { pagesToExportHtml } from './editor-pages';
+import { findPaginationSplit, movedCursorPosition } from './editor-pagination';
 import { RibbonGroup } from './RibbonGroup';
 import { DropdownMenu, MenuItem } from './DropdownMenu';
 import { FontPicker } from './FontPicker';
@@ -2217,12 +2218,24 @@ function paginatePages(
       const contentTop = element.getBoundingClientRect().top + parseFloat(style.paddingTop);
       const contentBottom = contentTop + maxContentPx;
       const children = Array.from(element.children) as HTMLElement[];
-      const overflowIndex = children.findIndex(
-        (child) => child.getBoundingClientRect().bottom > contentBottom + 1,
+      // Çocuk düğüm türleri (documentHeader/documentFooter/gövde) DOM sırasıyla eşleşir.
+      const split = findPaginationSplit(
+        children.map((child, childIndex) => {
+          const rect = child.getBoundingClientRect();
+          return {
+            type:
+              childIndex < pageNode.childCount
+                ? pageNode.child(childIndex).type.name
+                : '',
+            top: rect.top,
+            bottom: rect.bottom,
+            height: rect.height,
+          };
+        }),
+        contentBottom,
       );
-      if (overflowIndex === -1) continue;
-
-      const splitIndex = Math.max(1, overflowIndex);
+      if (!split) continue;
+      const { splitIndex, endIndex } = split;
       if (splitIndex >= pageNode.childCount) continue;
 
       let pagePos = 0;
@@ -2231,28 +2244,35 @@ function paginatePages(
       for (let i = 0; i < splitIndex; i += 1) {
         childOffset += pageNode.child(i).nodeSize;
       }
+      // Taşınan gövde blokları; altbilgi (varsa) kaynak sayfada son çocuk kalır.
       const moving: unknown[] = [];
-      for (let i = splitIndex; i < pageNode.childCount; i += 1) {
+      let movedEnd = childOffset;
+      for (let i = splitIndex; i < endIndex; i += 1) {
         moving.push(pageNode.child(i).toJSON());
+        movedEnd += pageNode.child(i).nodeSize;
       }
+      if (moving.length === 0) continue;
+
       const newPage = editor.schema.nodeFromJSON({ type: 'page', content: moving });
       const selectionFrom = editor.state.selection.from;
-      const cursorMoved = selectionFrom >= childOffset;
       const tr = editor.state.tr;
-      // Önce yeni sayfayı ekle, sonra taşınan blokları kaynaktan sil.
+      // Önce yeni sayfayı ekle, sonra taşınan blokları kaynaktan sil (altbilgi hariç).
       tr.insert(pagePos + pageNode.nodeSize, newPage);
-      tr.delete(childOffset, pagePos + pageNode.nodeSize - 1);
+      tr.delete(childOffset, movedEnd);
       editor.view.dispatch(tr);
-      if (cursorMoved) {
-        // İmleç taşınan içerikteydi: yeni sayfanın sonuna taşı.
-        const target = pageAtIndex(editor.state.doc, index + 1);
-        if (target) {
-          const end = target.pos + target.node.nodeSize - 1;
-          if (end <= editor.state.doc.content.size) {
-            editor.commands.setTextSelection(end);
-            editor.commands.focus();
-          }
-        }
+      // İmleç taşınan bloktaysa yeni sayfada aynı göreli konuma gider
+      // (eski davranış: sayfa sonuna, tabloda son hücreye atlıyordu).
+      const target = pageAtIndex(editor.state.doc, index + 1);
+      const mapped = target
+        ? movedCursorPosition(selectionFrom, childOffset, movedEnd, target.pos + 1)
+        : null;
+      if (
+        mapped !== null &&
+        mapped >= 0 &&
+        mapped <= editor.state.doc.content.size
+      ) {
+        editor.commands.setTextSelection(mapped);
+        editor.commands.focus();
       }
       changed = true;
     }

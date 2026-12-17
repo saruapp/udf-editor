@@ -1,0 +1,83 @@
+import { describe, expect, it } from 'vitest';
+import {
+  findPaginationSplit,
+  movedCursorPosition,
+  type PaginationChild,
+} from './editor-pagination';
+
+const block = (type: string, top: number, height: number): PaginationChild => ({
+  type,
+  top,
+  bottom: top + height,
+  height,
+});
+
+describe('findPaginationSplit', () => {
+  it('üstbilgi ve altbilgi taşma adayı değildir (boş sayfa açılmaz)', () => {
+    // Altbilgi sayfanın dışına taşmış görünse bile gövde blokları sığıyorsa bölünmez.
+    const children = [
+      block('documentHeader', 0, 50),
+      block('paragraph', 60, 100),
+      block('documentFooter', 610, 60),
+    ];
+    expect(findPaginationSplit(children, 600)).toBeNull();
+  });
+
+  it('altbilgi yüksekliğini kullanılabilir yükseklikten düşer', () => {
+    // contentBottom 600, altbilgi 60 → gövde sınırı 540.
+    // Tablo 590'da bitiyor: sayfa sınırına sığıyor ama altbilginin üst kenarını geçiyor.
+    const children = [
+      block('documentHeader', 0, 40),
+      block('paragraph', 50, 100),
+      block('table', 160, 430),
+      block('documentFooter', 610, 60),
+    ];
+    expect(findPaginationSplit(children, 600)).toEqual({
+      splitIndex: 2,
+      endIndex: 3,
+      limit: 540,
+    });
+  });
+
+  it('altbilgi yoksa tüm sayfa yüksekliği gövdeye kalır', () => {
+    const children = [block('paragraph', 0, 100), block('paragraph', 100, 520)];
+    expect(findPaginationSplit(children, 600)).toEqual({
+      splitIndex: 1,
+      endIndex: 2,
+      limit: 600,
+    });
+  });
+
+  it('ilk gövde bloğu tek başına taşıyorsa bölmez', () => {
+    const children = [
+      block('documentHeader', 0, 40),
+      block('table', 50, 700),
+      block('documentFooter', 760, 40),
+    ];
+    expect(findPaginationSplit(children, 600)).toBeNull();
+  });
+
+  it('taşma yoksa null döner', () => {
+    const children = [
+      block('documentHeader', 0, 40),
+      block('paragraph', 50, 100),
+      block('documentFooter', 540, 60),
+    ];
+    expect(findPaginationSplit(children, 600)).toBeNull();
+  });
+});
+
+describe('movedCursorPosition', () => {
+  it('taşınan blok içindeki imleci aynı göreli konuma taşır', () => {
+    // Eski sayfada taşınan blok 200'de başlıyor, imleç 213'te (blok içi +13).
+    // Yeni sayfanın içeriği 900'de başlıyor → 913.
+    expect(movedCursorPosition(213, 200, 300, 900)).toBe(913);
+  });
+
+  it('taşınan blokların dışındaki imlece dokunmaz', () => {
+    expect(movedCursorPosition(150, 200, 300, 900)).toBeNull();
+    // Altbilgi/taşınmayan kısımda başlayan konum:
+    expect(movedCursorPosition(300, 200, 300, 900)).toBeNull();
+    expect(movedCursorPosition(350, 200, 300, 900)).toBeNull();
+  });
+});
