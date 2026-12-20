@@ -1,6 +1,6 @@
 {
   "name": "udf-editor",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "UYAP UDF belgeleri için tarayıcıda çalışan, düzenlenebilir A4 belge editörü (React)",
   "license": "MIT",
   "type": "module",
