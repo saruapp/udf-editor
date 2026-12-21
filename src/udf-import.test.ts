@@ -1,6 +1,5 @@
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { SIGNED_SAMPLE_BASE64 } from '../test/fixtures/signed-sample';
 import { exportUdfBytes } from './udf-export';
 import { importUdfDocument } from './udf-import';
 
@@ -8,8 +7,8 @@ import { importUdfDocument } from './udf-import';
  * SPEC §10.3 — `importUdfDocument` imza özeti döndürür; imza bloğu düzenlenebilir
  * gövdeye girmez; imzasız UDF'de `signature` tanımsızdır.
  */
-const signed = new Uint8Array(
-  readFileSync(join(process.cwd(), 'test/fixtures/signed-sample.udf')),
+const signed = Uint8Array.from(atob(SIGNED_SAMPLE_BASE64), (char) =>
+  char.charCodeAt(0),
 );
 
 describe('importUdfDocument — imza özeti (SPEC §10.3)', () => {
