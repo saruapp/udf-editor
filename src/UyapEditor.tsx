@@ -108,7 +108,7 @@ import {
 } from './editor-nodes';
 import { EMPTY_DOCUMENT, findTemplate, templateToDocument } from './editor-templates';
 import { pagesToExportHtml } from './editor-pages';
-import { findPaginationSplit, movedCursorPosition } from './editor-pagination';
+import { findPaginationOverflow, movedCursorPosition } from './editor-pagination';
 import { RibbonGroup } from './RibbonGroup';
 import { DropdownMenu, MenuItem } from './DropdownMenu';
 import { FontPicker } from './FontPicker';
@@ -529,7 +529,14 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(
         if (key === 'Tab' && !mod && !event.altKey) {
           event.preventDefault();
           if (!event.shiftKey) {
-            view.dispatch(view.state.tr.insertText('\t'));
+            // Ham `\t` metni yerine gerçek `udf-tab` atomu ekle: aksi hâlde
+            // HTML boşlukları çökertiyor ve sekme metnin gerisine kayıyordu.
+            const tabType = view.state.schema.nodes.udfTab;
+            if (tabType) {
+              view.dispatch(
+                view.state.tr.replaceSelectionWith(tabType.create()),
+              );
+            }
           }
           return true;
         }
@@ -2405,19 +2412,69 @@ function cursorInPageChrome(editor: {
 
 
 /**
+ * Taşan bir paragraf/başlıkta sayfanın altına sığan son satırı bulur ve
+ * bölme konumunu (ProseMirror belge konumu) döner.
+ *
+ * Tüm paragrafı sonraki sayfaya atmak yerine satır akışını korur. İlk satır
+ * zaten taşıyorsa (bölme içeriğin başında kalıyorsa) `null` döner; bu durumda
+ * blok bütün olarak taşınır. Boş/eşleşmeyen durumda da `null`.
+ */
+function findParagraphSplitPosition(
+  editor: import('@tiptap/react').Editor,
+  element: HTMLElement,
+  nodeStart: number,
+  nodeSize: number,
+  limit: number,
+): number | null {
+  const tolerance = 1;
+  const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+  const range = document.createRange();
+  let current = walker.nextNode() as Text | null;
+  while (current) {
+    const text = current.data;
+    if (text.length > 0) {
+      range.setStart(current, text.length - 1);
+      range.setEnd(current, text.length);
+      if (range.getBoundingClientRect().bottom > limit + tolerance) {
+        // İlk taşan satırın ilk karakterini ikili aramayla bul.
+        let low = 0;
+        let high = text.length - 1;
+        while (low < high) {
+          const mid = (low + high) >> 1;
+          range.setStart(current, mid);
+          range.setEnd(current, mid + 1);
+          if (range.getBoundingClientRect().bottom > limit + tolerance) {
+            high = mid;
+          } else {
+            low = mid + 1;
+          }
+        }
+        const pos = editor.view.posAtDOM(current, low);
+        const contentStart = nodeStart + 1;
+        const contentEnd = nodeStart + nodeSize - 1;
+        if (pos > contentStart && pos < contentEnd) return pos;
+        return null;
+      }
+    }
+    current = walker.nextNode() as Text | null;
+  }
+  return null;
+}
+
+/**
  * Uzun şablon içeriğini A4 sayfalara böler.
  *
  * Her sayfanın görünür içerik yüksekliği ölçülür; taşan bloklar bir sonraki
- * sayfaya taşınır. Üstbilgi/altbilgi ilk sayfadan diğerlerine kopyalanır.
+ * sayfaya taşınır. Taşan blok bir paragraf/başlık ise önce sığan satırlarda
+ * bölünür (PDF akışıyla aynı davranış), yalnız sığmayan devam kısmı sonraki
+ * sayfaya geçer. Üstbilgi/altbilgi ilk sayfadan diğerlerine kopyalanır.
  */
 function paginatePages(
   editor: import('@tiptap/react').Editor,
   margins: UdfEditorMargins,
 ): void {
-  const pxPerCm = 37.7952755906;
-  const maxContentPx = Math.max(200, (29.7 - margins.top - margins.bottom) * pxPerCm);
-
-  for (let guard = 0; guard < 40; guard += 1) {
+  // Satır bazlı bölme + blok taşıma aynı sınır için 2 tur kullanabilir.
+  for (let guard = 0; guard < 200; guard += 1) {
     const doc = editor.state.doc;
     const pageElements = Array.from(
       editor.view.dom.querySelectorAll('.uyap-page'),
@@ -2430,31 +2487,47 @@ function paginatePages(
       if (!element) continue;
       const style = getComputedStyle(element);
       // Responsive ölçek: `getBoundingClientRect` görsel (ölçekli) px döner;
-      // padding/maxContentPx layout px olduğu için ölçekle normalize edilir.
+      // padding/border/min-height layout px olduğu için ölçekle normalize edilir.
       const pageRect = element.getBoundingClientRect();
       const scale =
         element.offsetWidth > 0 ? pageRect.width / element.offsetWidth : 1;
-      const contentTop = pageRect.top + parseFloat(style.paddingTop) * scale;
-      const contentBottom = contentTop + maxContentPx * scale;
+      const paddingTop = parseFloat(style.paddingTop) || 0;
+      const paddingBottom = parseFloat(style.paddingBottom) || 0;
+      const borderTop = parseFloat(style.borderTopWidth) || 0;
+      const borderBottom = parseFloat(style.borderBottomWidth) || 0;
+      const minHeight = parseFloat(style.minHeight) || 0;
+      // Gerçek içerik kutusu: border/padding ve box-sizing hesaba katılır.
+      // (Eski hesap 1px border + mm yuvarlaması kadar erken/geç bölüyordu.)
+      const contentHeight =
+        style.boxSizing === 'border-box'
+          ? Math.max(0, minHeight - paddingTop - paddingBottom - borderTop - borderBottom)
+          : minHeight;
+      const contentTop = pageRect.top + (borderTop + paddingTop) * scale;
+      const contentBottom = contentTop + contentHeight * scale;
       const children = Array.from(element.children) as HTMLElement[];
       // Çocuk düğüm türleri (documentHeader/documentFooter/gövde) DOM sırasıyla eşleşir.
-      const split = findPaginationSplit(
+      const overflow = findPaginationOverflow(
         children.map((child, childIndex) => {
           const rect = child.getBoundingClientRect();
+          // Flex sütununda alt margin de yer kaplar; ölçüme dahil edilmezse
+          // sayfa A4 yüksekliğini birkaç px aşar veya geç taşar.
+          const childStyle = getComputedStyle(child);
+          const marginBottom =
+            (parseFloat(childStyle.marginBottom) || 0) * scale;
           return {
             type:
               childIndex < pageNode.childCount
                 ? pageNode.child(childIndex).type.name
                 : '',
             top: rect.top,
-            bottom: rect.bottom,
-            height: rect.height,
+            bottom: rect.bottom + marginBottom,
+            height: rect.height + marginBottom,
           };
         }),
         contentBottom,
       );
-      if (!split) continue;
-      const { splitIndex, endIndex } = split;
+      if (!overflow) continue;
+      const { overflowIndex: splitIndex, firstBody, endIndex, limit } = overflow;
       if (splitIndex >= pageNode.childCount) continue;
 
       let pagePos = 0;
@@ -2463,6 +2536,37 @@ function paginatePages(
       for (let i = 0; i < splitIndex; i += 1) {
         childOffset += pageNode.child(i).nodeSize;
       }
+
+      // Paragraf/başlık yalnızca birkaç satırla taşıyorsa tamamını sonraki
+      // sayfaya atmak yerine sığan satırlarda böl: kalan kısım sonraki sayfaya
+      // akar (PDF/Word akışıyla aynı). Tablo/liste gibi bloklar bütün taşınır.
+      const overflowNode = pageNode.child(splitIndex);
+      if (
+        (overflowNode.type.name === 'paragraph' ||
+          overflowNode.type.name === 'heading') &&
+        children[splitIndex]
+      ) {
+        const overflowElement = children[splitIndex];
+        const overflowStyle = getComputedStyle(overflowElement);
+        const overflowMarginBottom =
+          (parseFloat(overflowStyle.marginBottom) || 0) * scale;
+        const splitPos = findParagraphSplitPosition(
+          editor,
+          overflowElement,
+          childOffset,
+          overflowNode.nodeSize,
+          limit - overflowMarginBottom,
+        );
+        if (splitPos !== null) {
+          editor.view.dispatch(editor.state.tr.split(splitPos, 1));
+          changed = true;
+          break;
+        }
+      }
+
+      // İlk gövde bloğu bütün olarak taşınamaz (boş sayfa açılmaz); yalnız
+      // satır bazlı bölünebildiyse yukarıda işlendi.
+      if (splitIndex <= firstBody) continue;
       // Taşınan gövde blokları; altbilgi (varsa) kaynak sayfada son çocuk kalır.
       const moving: unknown[] = [];
       let movedEnd = childOffset;

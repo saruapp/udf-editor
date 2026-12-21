@@ -23,21 +23,29 @@ export interface PaginationSplit {
   limit: number;
 }
 
+export interface PaginationOverflow {
+  /** Taşan ilk gövde bloğunun sayfa içi indeksi. */
+  overflowIndex: number;
+  /** İlk gövde bloğunun indeksi (üstbilgi varsa 1). */
+  firstBody: number;
+  /** Taşınmayacak ilk çocuk (altbilgi) indeksi; yoksa çocuk sayısı. */
+  endIndex: number;
+  /** Gövde için kullanılabilir alt sınır. */
+  limit: number;
+}
+
 /**
- * Sayfada taşan ilk gövde bloğunu bulur.
+ * Sayfada taşan ilk gövde bloğunu bulur (üstbilgi/altbilgi hariç).
  *
- * - `documentHeader` ve `documentFooter` taşma adayı **değildir**; yalnız gövde
- *   blokları taşınır.
- * - Kullanılabilir yükseklikten altbilginin yüksekliği düşülür (ölçüm sınırı
- *   altbilginin üst kenarına denk gelir).
- * - Taşma yoksa ya da yalnız ilk gövde bloğu taşıyorsa `null` (boş gövde
- *   sayfası açılmaz).
+ * İlk gövde bloğu da taşıyorsa döner (`overflowIndex === firstBody`):
+ * çağıran katman paragraf/başlıksa satır bazlı bölmeyi deneyebilir; blok
+ * bütün olarak taşınamazsa boş sayfa açılmaması için yok sayılır.
  */
-export function findPaginationSplit(
+export function findPaginationOverflow(
   children: PaginationChild[],
   contentBottom: number,
   tolerance = 1,
-): PaginationSplit | null {
+): PaginationOverflow | null {
   if (children.length === 0) return null;
 
   const last = children[children.length - 1];
@@ -46,18 +54,35 @@ export function findPaginationSplit(
   const limit = contentBottom - footerHeight;
 
   const firstBody = children[0].type === 'documentHeader' ? 1 : 0;
-  let overflowIndex = -1;
   for (let index = firstBody; index < footerIndex; index += 1) {
     if (children[index].bottom > limit + tolerance) {
-      overflowIndex = index;
-      break;
+      return { overflowIndex: index, firstBody, endIndex: footerIndex, limit };
     }
   }
-  if (overflowIndex === -1) return null;
-  // İlk gövde bloğu tek başına taşıyorsa bölünemez; boş sayfa oluşmaz.
-  if (overflowIndex <= firstBody) return null;
+  return null;
+}
 
-  return { splitIndex: overflowIndex, endIndex: footerIndex, limit };
+/**
+ * Sayfada taşan ilk gövde bloğunu bölecek indeksi bulur.
+ *
+ * - `documentHeader` ve `documentFooter` taşma adayı **değildir**; yalnız gövde
+ *   blokları taşınır.
+ * - Kullanılabilir yükseklikten altbilginin yüksekliği düşülür (ölçüm sınırı
+ *   altbilginin üst kenarına denk gelir).
+ * - İlk gövde bloğu tek başına taşıyorsa `null` (boş gövde sayfası açılmaz).
+ */
+export function findPaginationSplit(
+  children: PaginationChild[],
+  contentBottom: number,
+  tolerance = 1,
+): PaginationSplit | null {
+  const overflow = findPaginationOverflow(children, contentBottom, tolerance);
+  if (!overflow || overflow.overflowIndex <= overflow.firstBody) return null;
+  return {
+    splitIndex: overflow.overflowIndex,
+    endIndex: overflow.endIndex,
+    limit: overflow.limit,
+  };
 }
 
 /**

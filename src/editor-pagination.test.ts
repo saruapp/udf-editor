@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  findPaginationOverflow,
   findPaginationSplit,
   movedCursorPosition,
   type PaginationChild,
@@ -64,6 +65,51 @@ describe('findPaginationSplit', () => {
       block('documentFooter', 540, 60),
     ];
     expect(findPaginationSplit(children, 600)).toBeNull();
+  });
+});
+
+describe('findPaginationOverflow', () => {
+  it('ilk gövde bloğu da taşıyorsa satır bölme için taşmayı döner', () => {
+    const children = [
+      block('documentHeader', 0, 40),
+      block('paragraph', 50, 700),
+      block('documentFooter', 760, 40),
+    ];
+    expect(findPaginationOverflow(children, 600)).toEqual({
+      overflowIndex: 1,
+      firstBody: 1,
+      endIndex: 2,
+      limit: 560,
+    });
+  });
+
+  it('taşan gövde bloğunu ve limiti döner', () => {
+    const children = [
+      block('documentHeader', 0, 40),
+      block('paragraph', 50, 100),
+      block('table', 160, 430),
+      block('documentFooter', 610, 60),
+    ];
+    expect(findPaginationOverflow(children, 600)).toEqual({
+      overflowIndex: 2,
+      firstBody: 1,
+      endIndex: 3,
+      limit: 540,
+    });
+  });
+
+  it('taşma yoksa null döner', () => {
+    expect(findPaginationOverflow([block('paragraph', 0, 100)], 600)).toBeNull();
+    expect(findPaginationOverflow([], 600)).toBeNull();
+  });
+
+  it('üstbilgi/altbilgi taşması gövde taşması sayılmaz', () => {
+    const children = [
+      block('documentHeader', 0, 50),
+      block('paragraph', 60, 100),
+      block('documentFooter', 610, 60),
+    ];
+    expect(findPaginationOverflow(children, 600)).toBeNull();
   });
 });
 
