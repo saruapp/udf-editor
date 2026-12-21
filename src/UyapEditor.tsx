@@ -124,6 +124,8 @@ import {
   type ParagraphProperties,
 } from './editor-paragraph';
 import { EditorRuler, type RulerIndents } from './editor-ruler';
+import { columnResizingPluginKey } from '@tiptap/pm/tables';
+import { useFitScale } from './use-fit-scale';
 import {
   DEFAULT_FONT_FAMILY,
   QUICK_FONT_FAMILIES,
@@ -462,6 +464,7 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(
   const isPaginatingRef = useRef(false);
   const paginationFrameRef = useRef<number | null>(null);
   const paginationRef = useRef<((instance: import('@tiptap/react').Editor) => void) | null>(null);
+  const fit = useFitScale();
 
   const editor = useEditor({
     extensions: [
@@ -708,6 +711,41 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(
       document.removeEventListener('keydown', onKeyDown);
     };
   }, [sizeMenuOpen]);
+
+  /**
+   * Tablo sütun sürükleme ölçek düzeltmesi (responsive editör §2.3).
+   *
+   * ProseMirror columnResizing `clientX` farkını layout px sanır; `transform:
+   * scale()` altında görsel fark = layout farkı × scale olur. Yakalama
+   * fazında `clientX`'i `startX + (clientX - startX) / scale` olarak
+   * düzeltiriz → sürükleme miktarı ölçekten bağımsız aynı layout cm/pt sonucunu
+   * verir (scale=1'de davranış aynen korunur).
+   */
+  useEffect(() => {
+    if (!editor || fit.scale >= 1) return;
+    const scale = fit.scale;
+    const onMouseMove = (event: MouseEvent) => {
+      const pluginState = columnResizingPluginKey.getState(editor.state) as
+        | { dragging?: { startX: number } | null }
+        | undefined;
+      const dragging = pluginState?.dragging;
+      if (!dragging) return;
+      const adjusted =
+        dragging.startX + (event.clientX - dragging.startX) / scale;
+      if (Number.isFinite(adjusted) && adjusted !== event.clientX) {
+        Object.defineProperty(event, 'clientX', {
+          value: adjusted,
+          configurable: true,
+        });
+      }
+    };
+    window.addEventListener('mousemove', onMouseMove, true);
+    window.addEventListener('mouseup', onMouseMove, true);
+    return () => {
+      window.removeEventListener('mousemove', onMouseMove, true);
+      window.removeEventListener('mouseup', onMouseMove, true);
+    };
+  }, [editor, fit.scale]);
 
   // Dışa aktarma/dışa verme yardımcıları (kaydetme uygulamada).
   const exportHtml = () => (editor ? pagesToExportHtml(editor.getHTML(), 'udf') : '');
@@ -1985,29 +2023,47 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(
           }}
         />
 
-        <div className="uyap-paper">
-          <div className="uyap-ruler-shell">
-            <EditorRuler
-              stopsCm={rulerStops}
-              onChange={applyRulerStops}
-              indents={rulerIndents}
-              onIndentsChange={applyRulerIndents}
-              margins={{ left: margins.left, right: margins.right }}
-              pageWidthCm={21}
-            />
-          </div>
+        <div
+          ref={fit.paperRef}
+          className={fit.supported ? 'uyap-paper' : 'uyap-paper uyap-paper--no-fit'}
+        >
           <div
-            className={showMarks ? 'uyap-pages show-paragraph-marks' : 'uyap-pages'}
+            className="uyap-fit"
             style={
-              {
-                '--uyap-mt': `${margins.top}cm`,
-                '--uyap-mb': `${margins.bottom}cm`,
-                '--uyap-ml': `${margins.left}cm`,
-                '--uyap-mr': `${margins.right}cm`,
-              } as CSSProperties
+              fit.supported && fit.fitHeight !== null
+                ? { height: `${fit.fitHeight}px` }
+                : undefined
             }
           >
-            <EditorContent editor={editor} />
+            <div
+              ref={fit.canvasRef}
+              className="uyap-canvas"
+              style={{ '--uyap-fit-scale': String(fit.scale) } as CSSProperties}
+            >
+              <div className="uyap-ruler-shell">
+                <EditorRuler
+                  stopsCm={rulerStops}
+                  onChange={applyRulerStops}
+                  indents={rulerIndents}
+                  onIndentsChange={applyRulerIndents}
+                  margins={{ left: margins.left, right: margins.right }}
+                  pageWidthCm={21}
+                />
+              </div>
+              <div
+                className={showMarks ? 'uyap-pages show-paragraph-marks' : 'uyap-pages'}
+                style={
+                  {
+                    '--uyap-mt': `${margins.top}cm`,
+                    '--uyap-mb': `${margins.bottom}cm`,
+                    '--uyap-ml': `${margins.left}cm`,
+                    '--uyap-mr': `${margins.right}cm`,
+                  } as CSSProperties
+                }
+              >
+                <EditorContent editor={editor} />
+              </div>
+            </div>
           </div>
         </div>
       </div>
@@ -2373,8 +2429,13 @@ function paginatePages(
       const element = pageElements[index];
       if (!element) continue;
       const style = getComputedStyle(element);
-      const contentTop = element.getBoundingClientRect().top + parseFloat(style.paddingTop);
-      const contentBottom = contentTop + maxContentPx;
+      // Responsive ölçek: `getBoundingClientRect` görsel (ölçekli) px döner;
+      // padding/maxContentPx layout px olduğu için ölçekle normalize edilir.
+      const pageRect = element.getBoundingClientRect();
+      const scale =
+        element.offsetWidth > 0 ? pageRect.width / element.offsetWidth : 1;
+      const contentTop = pageRect.top + parseFloat(style.paddingTop) * scale;
+      const contentBottom = contentTop + maxContentPx * scale;
       const children = Array.from(element.children) as HTMLElement[];
       // Çocuk düğüm türleri (documentHeader/documentFooter/gövde) DOM sırasıyla eşleşir.
       const split = findPaginationSplit(

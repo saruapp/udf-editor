@@ -360,11 +360,44 @@
 .uyap-paper {
   padding: 6px 16px 28px;
   background: #e6eaee;
-  /* Varsayılan alan bir A4 sayfasını (29.7cm) iç dikey scroll olmadan
-     sığdırır; uzun belgelerde kaydırma sayfanın kendisine kalır. */
+  /* Yatay kaydırma yok: A4 tuvali görünür genişliğe sığdırılır (aşağıdaki
+     .uyap-canvas scale'i + useFitScale). Yükseklik tam canvas*scale'dir. */
   max-height: none;
-  min-height: calc(29.7cm + 40px);
-  overflow: auto;
+  overflow-x: hidden;
+}
+
+/* Responsive sığdırma: layout gerçek A4 px düzleminde kalır; görsel uniform
+   scale uygulanır (UDF_EDITOR.md §2 — responsive editör). */
+.uyap-fit {
+  position: relative;
+  width: 100%;
+  /* Absolute+transform canvas'ın layout kutusu 21cm kalır; taşan iç kutu
+     paper'ın scroll genişliğine sızmasın (görsel sığdırma zaten scale ile). */
+  overflow: hidden;
+}
+
+.uyap-canvas {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: 21cm;
+  transform-origin: top center;
+  transform: translateX(-50%) scale(var(--uyap-fit-scale, 1));
+}
+
+/* ResizeObserver yok / SSR fallback: eski davranış (yatay kaydırmalı). */
+.uyap-paper--no-fit {
+  overflow-x: auto;
+}
+.uyap-paper--no-fit .uyap-fit {
+  height: auto !important;
+}
+.uyap-paper--no-fit .uyap-canvas {
+  position: static;
+  left: auto;
+  width: 21cm;
+  margin: 0 auto;
+  transform: none;
 }
 
 .uyap-pages {
@@ -512,15 +545,6 @@
 
   .uyap-paper {
     padding: var(--space-2) 0 var(--space-4);
-    overflow-x: auto;
-  }
-  /* Sabit A4: fiziksel ölçü korunur (pt→px 96dpi geçerli kalır); dar ekranda
-     kâğıt yatay kayar. Kâğıt genişliği, marjlar ve punto değişmez. */
-  .uyap-pages {
-    align-items: flex-start;
-    width: max-content;
-    min-width: 100%;
-    padding-inline: 0;
   }
 }
 
