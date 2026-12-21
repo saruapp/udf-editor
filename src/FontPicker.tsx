@@ -114,6 +114,7 @@ export function FontPicker({
         aria-label="Yazı tipi"
         title="Yazı tipi"
         style={mixed ? undefined : fontStyle(display)}
+        onMouseDown={(event) => event.preventDefault()}
         onClick={() => {
           setOpen((current) => !current);
           setQuery('');

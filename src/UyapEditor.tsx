@@ -46,6 +46,7 @@ import {
   List,
   ListOrdered,
   ListTree,
+  Link2,
   Minus,
   PanelBottom,
   PanelTop,
@@ -111,6 +112,7 @@ import { findPaginationSplit, movedCursorPosition } from './editor-pagination';
 import { RibbonGroup } from './RibbonGroup';
 import { DropdownMenu, MenuItem } from './DropdownMenu';
 import { FontPicker } from './FontPicker';
+import { normalizeLinkHref } from './editor-link';
 import { LIST_PATTERNS, type ListLevelType } from './editor-list-patterns';
 import {
   EMPTY_PARAGRAPH_PROPERTIES,
@@ -162,7 +164,6 @@ const DEFAULT_FONT_SIZE = '12pt';
 const FONT_SIZE_PT = [
   8, 9, 10, 11, 12, 13, 14, 16, 18, 20, 22, 24, 26, 28, 36, 48, 72,
 ];
-const FONT_SIZES = FONT_SIZE_PT.map((size) => `${size}pt`);
 
 /** UYAP madde işareti türleri (6). */
 const BULLET_TYPES = [
@@ -430,6 +431,9 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(
   const [confirmNew, setConfirmNew] = useState(false);
   const [pendingImport, setPendingImport] = useState<File | null>(null);
   const [sizeDraft, setSizeDraft] = useState('12');
+  const [sizeMenuOpen, setSizeMenuOpen] = useState(false);
+  const sizeMenuRef = useRef<HTMLDivElement>(null);
+  const sizeSelectionRef = useRef<{ from: number; to: number } | null>(null);
   const [lastHighlight, setLastHighlight] = useState('#FFFF00');
   const [lastColor, setLastColor] = useState('#000000');
   const [previousColors, setPreviousColors] = useState<string[]>([]);
@@ -439,6 +443,8 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(
   const [searchReplacement, setSearchReplacement] = useState('');
   const [searchWholeWord, setSearchWholeWord] = useState(false);
   const [searchCaseSensitive, setSearchCaseSensitive] = useState(false);
+  const [linkOpen, setLinkOpen] = useState(false);
+  const [linkUrl, setLinkUrl] = useState('');
   const painterRef = useRef<CapturedFormat | null>(null);
   const [painterActive, setPainterActive] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState<'highlight' | 'color' | null>(
@@ -465,7 +471,15 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(
         heading: false,
         bulletList: false,
         orderedList: false,
-        link: { openOnClick: false },
+        link: {
+          openOnClick: true,
+          autolink: true,
+          linkOnPaste: true,
+          HTMLAttributes: {
+            target: '_blank',
+            rel: 'noopener noreferrer nofollow',
+          },
+        },
         trailingNode: false,
       }),
       EditorDocument,
@@ -633,6 +647,7 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(
         subscript: instance?.isActive('subscript') ?? false,
         superscript: instance?.isActive('superscript') ?? false,
         highlight: instance?.isActive('highlight') ?? false,
+        link: instance?.isActive('link') ?? false,
         color: (instance?.getAttributes('textStyle').color as string) ?? '',
         blockType:
           instance?.isActive('heading', { level: 1 }) ? 'h1'
@@ -676,6 +691,24 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(
     );
   }, [state?.fontSize, state?.fontSizeMixed]);
 
+  useEffect(() => {
+    if (!sizeMenuOpen) return;
+    const onPointerDown = (event: MouseEvent) => {
+      if (!sizeMenuRef.current?.contains(event.target as Node)) {
+        setSizeMenuOpen(false);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setSizeMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [sizeMenuOpen]);
+
   // Dışa aktarma/dışa verme yardımcıları (kaydetme uygulamada).
   const exportHtml = () => (editor ? pagesToExportHtml(editor.getHTML(), 'udf') : '');
 
@@ -698,6 +731,16 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(
   const canExportDocx =
     exportFormats.includes('docx') && Boolean(port?.exportDocument);
 
+  const applyFontSize = (numeric: number) => {
+    if (!editor) return;
+    const chain = editor.chain().focus();
+    const saved = sizeSelectionRef.current;
+    if (saved) chain.setTextSelection(saved);
+    chain.setFontSize(`${numeric}pt`).run();
+    sizeSelectionRef.current = null;
+    setSizeDraft(String(numeric));
+  };
+
   const commitSize = () => {
     if (!editor) return;
     const numeric = Number.parseFloat(sizeDraft.replace(',', '.'));
@@ -707,7 +750,7 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(
       );
       return;
     }
-    editor.chain().focus().setFontSize(`${numeric}pt`).run();
+    applyFontSize(numeric);
   };
 
   const run = async (kind: UdfEditorFormat) => {
@@ -1024,6 +1067,34 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(
     window.requestAnimationFrame(() => expandUdfTabStops(editor.view.dom));
   };
 
+  const openLinkDialog = () => {
+    const existing = String(editor.getAttributes('link').href ?? '');
+    setLinkUrl(existing);
+    setLinkOpen(true);
+  };
+
+  const applyLink = () => {
+    const raw = linkUrl.trim();
+    if (!raw) {
+      editor.chain().focus().extendMarkRange('link').unsetLink().run();
+      setLinkOpen(false);
+      return;
+    }
+    const href = normalizeLinkHref(raw);
+    if (!href) {
+      setMessage('Geçerli bir bağlantı adresi girin (https://… veya mailto:…).');
+      return;
+    }
+    editor.chain().focus().extendMarkRange('link').setLink({ href }).run();
+    setLinkOpen(false);
+    setMessage(null);
+  };
+
+  const removeLink = () => {
+    editor.chain().focus().extendMarkRange('link').unsetLink().run();
+    setLinkOpen(false);
+  };
+
   const openParagraphProperties = () => {
     const { style, tabStops } = currentParagraphAttrs();
     setParagraphDraft(readParagraphProperties(style, tabStops));
@@ -1222,6 +1293,7 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(
       aria-pressed={active}
       title={label}
       disabled={disabled}
+      onMouseDown={(event) => event.preventDefault()}
       onClick={onClick}
     >
       {icon}
@@ -1490,29 +1562,81 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(
               />
             </div>
             <div className="uyap-ribbon-row">
-              <div className="uyap-size-box">
-                <input
-                  className="uyap-size-input"
+              <div className="uyap-size-picker" ref={sizeMenuRef}>
+                <button
+                  type="button"
+                  className="uyap-size-button"
                   aria-label="Punto (pt)"
+                  aria-haspopup="listbox"
+                  aria-expanded={sizeMenuOpen}
                   title="Punto — hazır değer seçin veya 6–72 arası yazın"
-                  inputMode="decimal"
-                  list="uyap-size-list"
-                  value={sizeDraft}
-                  placeholder={state?.fontSizeMixed ? 'Karışık' : ''}
-                  onChange={(event) => setSizeDraft(event.target.value)}
-                  onBlur={commitSize}
-                  onKeyDown={(event) => {
-                    if (event.key === 'Enter') {
-                      event.preventDefault();
-                      commitSize();
-                    }
-                  }}
-                />
-                <datalist id="uyap-size-list">
-                  {FONT_SIZES.map((size) => (
-                    <option key={size} value={size.replace('pt', '')} />
-                  ))}
-                </datalist>
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => setSizeMenuOpen((current) => !current)}
+                >
+                  <span>{state?.fontSizeMixed ? 'Karışık' : sizeDraft || '12'}</span>
+                  <ChevronDown size={12} aria-hidden="true" />
+                </button>
+                {sizeMenuOpen && (
+                  <div
+                    className="uyap-size-popover"
+                    role="listbox"
+                    aria-label="Punto boyutları"
+                    onMouseDown={(event) => {
+                      if (!(event.target as HTMLElement).closest('.uyap-size-custom-input')) {
+                        event.preventDefault();
+                      }
+                    }}
+                  >
+                    <div className="uyap-size-grid">
+                      {FONT_SIZE_PT.map((size) => {
+                        const active =
+                          !state?.fontSizeMixed &&
+                          Number.parseFloat(String(state?.fontSize || DEFAULT_FONT_SIZE)) === size;
+                        return (
+                          <button
+                            key={size}
+                            type="button"
+                            role="option"
+                            aria-selected={active}
+                            className={active ? 'uyap-size-option active' : 'uyap-size-option'}
+                            onClick={() => {
+                              applyFontSize(size);
+                              setSizeMenuOpen(false);
+                            }}
+                          >
+                            {size}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <div className="uyap-size-custom">
+                      <input
+                        className="uyap-size-input uyap-size-custom-input"
+                        aria-label="Özel punto (6–72)"
+                        inputMode="decimal"
+                        value={sizeDraft}
+                        placeholder={state?.fontSizeMixed ? 'Karışık' : ''}
+                        onMouseDown={() => {
+                          if (editor) {
+                            sizeSelectionRef.current = {
+                              from: editor.state.selection.from,
+                              to: editor.state.selection.to,
+                            };
+                          }
+                        }}
+                        onChange={(event) => setSizeDraft(event.target.value)}
+                        onKeyDown={(event) => {
+                          if (event.key === 'Enter') {
+                            event.preventDefault();
+                            commitSize();
+                            setSizeMenuOpen(false);
+                          }
+                        }}
+                      />
+                      <span className="muted small">pt · Enter</span>
+                    </div>
+                  </div>
+                )}
               </div>
               {toolbarButton(
                 'Puntoyu küçült',
@@ -1593,6 +1717,12 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(
                   editor.chain().focus().setColor(color).run();
                 },
                 () => editor.chain().focus().unsetColor().run(),
+              )}
+              {toolbarButton(
+                'Bağlantı ekle',
+                Boolean(state?.link),
+                openLinkDialog,
+                <Link2 size={16} />,
               )}
               <select
                 className="uyap-compact-select"
@@ -1881,6 +2011,34 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(
           </div>
         </div>
       </div>
+
+      {linkOpen && (
+        <WorkspaceDialog title="Bağlantı ekle" onClose={() => setLinkOpen(false)}>
+          <Input
+            label="Bağlantı adresi"
+            placeholder="https://ornek.com"
+            value={linkUrl}
+            onChange={(event) => setLinkUrl(event.target.value)}
+          />
+          <p className="muted small">
+            http(s), mailto veya alan adı yazın. UDF dosyası köprü taşımaz; link
+            editörde ve doğrudan yazdırılan/PDF çıktıda tıklanabilir kalır.
+          </p>
+          <div className="document-actions">
+            {state?.link && (
+              <Button variant="secondary" onClick={removeLink}>
+                Bağlantıyı kaldır
+              </Button>
+            )}
+            <Button variant="ghost" onClick={() => setLinkOpen(false)}>
+              Vazgeç
+            </Button>
+            <Button className="save" onClick={applyLink}>
+              Uygula
+            </Button>
+          </div>
+        </WorkspaceDialog>
+      )}
 
       {searchOpen && (
         <WorkspaceDialog title="Ara ve değiştir" onClose={() => setSearchOpen(false)}>
