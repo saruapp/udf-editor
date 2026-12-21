@@ -1,3 +1,10 @@
+## 0.7.0 (2026-12-22)
+
+- İmzalı `.udf` içe aktarımında `ImportedUdfDocument.signature` özeti (`signerName`, `signingTime`, `serialNumber`, `qualified`, `signerCount`); imza bloğu düzenlenebilir gövdeye girmez.
+- `UdfEditorPort.signDocument` portu ve "İmzala" akışı (UDF dışa aktar → port → `attachUdfSignature` → `<ad>-imzali.udf` indir; port yoksa düğme gizli).
+- İmzalı belgede bilgi çubuğu, içerik değişince "Düzenleme imzayı geçersiz kılar" uyarısı; `onImported` geri çağrısı `signature` taşır.
+- `js-udf-tools ^0.11.0` bağımlılığı.
+
 ## 0.6.3 (2026-12-21)
 
 - Sürüm 0.6.3
