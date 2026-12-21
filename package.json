@@ -78,7 +78,8 @@
     "document",
     "react",
     "wysiwyg",
-    "tiptap"
+    "tiptap",
+    "saruapp"
   ],
   "repository": {
     "type": "git",
