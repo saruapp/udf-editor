@@ -14,4 +14,5 @@ export {
   importUdfDocument,
   importUdfFile,
   type ImportedUdfDocument,
+  type UdfSignatureView,
 } from './udf-import';

@@ -52,6 +52,12 @@ interface UdfEditorPort {
   exportFormats?: Array<'pdf' | 'docx'>;
   /** 'PDF indir' motoru; yoksa yerleşik tarayıcı print'i (sunucusuz; RN vb. için override). */
   printPdf?: (input: UdfEditorExportInput) => void | Promise<void>;
+  /**
+   * Belgeyi imzalar: dışa aktarılan UDF'yi sağlayıcıya (backend `POST /documents/sign-udf`,
+   * e-imza middleware, mobil imza MSS) gönderir ve `sign.sgn` baytlarını döner.
+   * Verilmezse "İmzala" düğmesi gizlidir. İstemci imzayı yapıştırıp `<başlık>-imzali.udf` indirir.
+   */
+  signDocument?: (input: { udf: Uint8Array }) => Promise<{ signSgn: Uint8Array }>;
 }
 
 interface UdfEditorHandle {
@@ -67,18 +73,26 @@ const ref = useRef<UdfEditorHandle>(null);
 await saveCase({ html: ref.current!.exportHtml(), margins: ref.current!.getMargins() });
 ```
 
-Üst barda **Yeni belge · UDF İçe Aktar · PDF indir · DOCX indir · UDF indir**
+Üst barda **Yeni belge · UDF İçe Aktar · PDF indir · DOCX indir · İmzala · UDF indir**
 bulunur. **UDF İçe Aktar** ve **UDF indir** sabittir. **PDF indir** (tarayıcı
 print'i — sunucusuz; `printPdf` ile özel motor) ve **DOCX indir** (port)
 `port.exportFormats` (varsayılan `['pdf', 'docx']`) ile açılıp kapatılır.
+**İmzala** yalnız `port.signDocument` verildiğinde görünür.
 
 ## İçe aktarma
 
 ```ts
 import { importUdfFile } from 'udf-editor';
 
-const { html, margins } = await importUdfFile(file);
+const { html, margins, signature } = await importUdfFile(file);
+// signature?: { signerName?, signingTime?, serialNumber?, qualified?, signerCount }
+// İmza bloğu düzenlenebilir gövdeye girmez; dışa aktarılan UDF her zaman imzasızdır.
 ```
+
+İmzalı `.udf` açıldığında editör üstünde bilgi çubuğu (imzalayan, zaman,
+nitelikli elektronik sertifika) gösterilir; içerik değiştirilirse "Düzenleme
+imzayı geçersiz kılar" uyarısı çıkar. `onImported` geri çağrısı `signature`
+özetini de taşır.
 
 ## Geliştirme
 

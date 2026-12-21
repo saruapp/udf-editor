@@ -89,4 +89,14 @@ export interface UdfEditorPort {
    * motorunu verir (ör. `expo-print`).
    */
   printPdf?: (input: UdfEditorExportInput) => void | Promise<void>;
+  /**
+   * SPEC §10.5 — Belgeyi imzalar. Uygulama `exportUdfBytes` çıktısını
+   * sağlayıcıya (ör. backend `POST /documents/sign-udf`, e-imza middleware,
+   * mobil imza MSS) gönderir ve `sign.sgn` baytlarını döner; istemci
+   * `attachUdfSignature` ile yapıştırıp imzalı `.udf` indirir. Verilmezse
+   * "İmzala" eylemi gizlidir.
+   */
+  signDocument?: (input: {
+    udf: Uint8Array;
+  }) => Promise<{ signSgn: Uint8Array }>;
 }

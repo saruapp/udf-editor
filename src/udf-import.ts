@@ -1,13 +1,26 @@
-import { parseUdf, renderUdfHtml } from 'js-udf-tools/browser';
+import { parseUdf, renderUdfHtml, type UdfSignerSummary } from 'js-udf-tools/browser';
 import { bodyOfDocument, marginsFromDocumentHtml } from './document-udf-html';
 import type { UdfEditorMargins } from './types';
 
+/**
+ * SPEC §10.3 — İmzalı UDF'den UI'a güvenli imza özeti (ham bayt taşımaz).
+ */
+export interface UdfSignatureView {
+  signerName?: string;
+  signingTime?: string;
+  serialNumber?: string;
+  qualified?: boolean;
+  signerCount: number;
+}
+
 /** `.udf` içe aktarımının editör girdisi. */
 export interface ImportedUdfDocument {
-  /** Düzenlenebilir gövde HTML'i (üst/alt bilgi dahil). */
+  /** Düzenlenebilir gövde HTML'i (üst/alt bilgi dahil; imza bloğu içermez). */
   html: string;
   /** Belgenin kendi kenar boşlukları (cm). */
   margins: UdfEditorMargins;
+  /** SPEC §10.3: belge imzalıysa imza özeti; imzasız UDF'de tanımsız. */
+  signature?: UdfSignatureView;
 }
 
 /**
@@ -16,15 +29,35 @@ export interface ImportedUdfDocument {
  * UDF ayrıştırılır, akış (`flow`) HTML'e çevrilir ve gövdesi alınır; kenar
  * boşlukları render çıktısındaki `@page` kuralından okunur. Böylece tarayıcıda
  * düzenleme, sunucu görüntüleyicisiyle aynı içeriği görür.
+ *
+ * SPEC §10.3: `parseUdf` imza metadata'sı döndürürse `signature` özeti
+ * (ilk imzalayanın CN/seri/zaman/qualified bilgisi + `signerCount`) eklenir;
+ * render `showSignature: false` ile çağrılır (imza bloğu düzenlenebilir gövdeye
+ * girmez). İmzasız belgede `signature` tanımsızdır.
  */
 export async function importUdfDocument(
   bytes: Uint8Array | ArrayBuffer,
 ): Promise<ImportedUdfDocument> {
   const document = await parseUdf(bytes);
-  const html = renderUdfHtml(document, { layout: 'flow' });
+  const html = renderUdfHtml(document, { layout: 'flow', showSignature: false });
+  const signature = document.signature
+    ? signatureView(document.signature.signers)
+    : undefined;
   return {
     html: bodyOfDocument(html),
     margins: marginsFromDocumentHtml(html),
+    ...(signature ? { signature } : {}),
+  };
+}
+
+function signatureView(signers: UdfSignerSummary[]): UdfSignatureView {
+  const first = signers[0];
+  return {
+    ...(first?.commonName ? { signerName: first.commonName } : {}),
+    ...(first?.signingTime ? { signingTime: first.signingTime } : {}),
+    ...(first?.serialNumber ? { serialNumber: first.serialNumber } : {}),
+    ...(first?.qualified !== undefined ? { qualified: first.qualified } : {}),
+    signerCount: signers.length,
   };
 }
 

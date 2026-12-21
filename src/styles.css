@@ -72,6 +72,8 @@
 .udf-editor-root .small { font-size:var(--font-size-xs); }
 .udf-editor-root .notice { background:var(--color-primary-soft); border:1px solid var(--color-primary-light); border-radius:var(--radius-sm); padding:8px 10px; font-size:var(--font-size-sm); }
 .udf-editor-root .error { color:var(--color-danger); font-size:var(--font-size-sm); }
+.udf-signature-banner { background:#e0edff; border:1px solid #93c5fd; color:#1e3a5f; border-radius:var(--radius-sm); padding:8px 10px; margin-bottom:8px; font-size:var(--font-size-sm); }
+.udf-signature-warning { background:#fef3c7; border:1px solid #fbbf24; color:#78350f; border-radius:var(--radius-sm); padding:8px 10px; margin-bottom:8px; font-size:var(--font-size-sm); }
 .udf-editor-root .grid2 { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
 .udf-editor-root .grid3 { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; }
 .udf-editor-root .detail-group { margin:12px 0; }

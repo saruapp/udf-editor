@@ -77,4 +77,10 @@ describe('exportUdfBytes', () => {
       expect(paragraph.spaceAfter).toBe(6);
     }
   });
+
+  it('dışa aktarılan UDF her zaman imzasızdır (SPEC §10.3)', async () => {
+    const bytes = await exportUdfBytes(SAMPLE, MARGINS);
+    const doc = await parseUdf(bytes);
+    expect(doc.signature).toBeUndefined();
+  });
 });

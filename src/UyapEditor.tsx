@@ -77,11 +77,11 @@ import type {
   UdfEditorMargins,
   UdfEditorPort,
 } from './types';
-import { importUdfFile, prepareTabText } from './udf-import';
+import { importUdfFile, prepareTabText, type UdfSignatureView } from './udf-import';
 import { exportUdfBytes } from './udf-export';
 import { printDocument } from './print-pdf';
 import { UdfTab } from './editor-tab';
-import { expandUdfTabStops } from 'js-udf-tools/browser';
+import { attachUdfSignature, expandUdfTabStops } from 'js-udf-tools/browser';
 import {
   Button,
   Card,
@@ -249,6 +249,31 @@ function downloadBlob(blob: Blob, fileName: string): void {
   URL.revokeObjectURL(url);
 }
 
+function formatSignatureTime(value: string | undefined): string | undefined {
+  if (!value) return undefined;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return undefined;
+  try {
+    return date.toLocaleString('tr-TR', {
+      dateStyle: 'short',
+      timeStyle: 'short',
+      timeZone: 'Europe/Istanbul',
+    });
+  } catch {
+    return date.toISOString();
+  }
+}
+
+function formatSignatureBanner(signature: UdfSignatureView): string {
+  const parts: string[] = [
+    `İmzalayan: ${signature.signerName ?? 'bilinmiyor'}`,
+  ];
+  const time = formatSignatureTime(signature.signingTime);
+  if (time) parts.push(time);
+  if (signature.qualified) parts.push('Nitelikli elektronik sertifika');
+  return parts.join(' · ');
+}
+
 /** Windows/macOS dosya adlarında güvenli olmayan karakterleri temizler. */
 function safeFileName(value: string, extension: string): string {
   const base = value
@@ -393,8 +418,15 @@ export interface UyapEditorProps {
   externalMessage?: string | null;
   /** Başlıkta gösterilecek ad; `null` ise yalnız aksiyonlar gösterilir. */
   headerTitle?: string | null;
-  /** İçe aktarma tamamlandığında. */
-  onImported?: (document: { html: string; margins: UdfEditorMargins }) => void;
+  /**
+   * İçe aktarma tamamlandığında. SPEC §10.3: imzalı belgede `signature`
+   * özeti de verilir (uygulama bilgi/uyarı çubuğunu bundan çizer).
+   */
+  onImported?: (document: {
+    html: string;
+    margins: UdfEditorMargins;
+    signature?: UdfSignatureView;
+  }) => void;
   /** Ortam bağlantıları (yalnız indirme). */
   port?: UdfEditorPort;
 }
@@ -430,6 +462,9 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(
   const [dirty, setDirty] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState<UdfEditorFormat | null>(null);
+  const [signing, setSigning] = useState(false);
+  const [importedSignature, setImportedSignature] =
+    useState<UdfSignatureView | null>(null);
   const [confirmNew, setConfirmNew] = useState(false);
   const [pendingImport, setPendingImport] = useState<File | null>(null);
   const [sizeDraft, setSizeDraft] = useState('12');
@@ -836,6 +871,33 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(
     }
   };
 
+  const signAndDownload = async () => {
+    if (!editor || !port?.signDocument) return;
+    const html = pagesToExportHtml(editor.getHTML(), 'udf');
+    setSigning(true);
+    setMessage(null);
+    try {
+      const udf = Uint8Array.from(await exportUdfBytes(html, margins));
+      const { signSgn } = await port.signDocument({ udf });
+      const signed = await attachUdfSignature(udf, Uint8Array.from(signSgn));
+      const blob = new Blob([Uint8Array.from(signed)], {
+        type: 'application/udf',
+      });
+      const fileName = safeFileName(title, 'udf').replace(
+        /\.udf$/i,
+        '-imzali.udf',
+      );
+      downloadBlob(blob, fileName);
+      setMessage('İmzalı UDF indirildi.');
+    } catch (error) {
+      setMessage(
+        error instanceof Error ? error.message : 'Belge imzalanamadı.',
+      );
+    } finally {
+      setSigning(false);
+    }
+  };
+
   /** "Yeni belge": içerik + meta + sayfa yapısı sıfırlanır (boş A4 sayfa). */
   const newDocument = () => {
     if (!editor) return;
@@ -854,6 +916,7 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(
     setDocumentType('Dilekçe');
     setMargins({ ...DEFAULT_MARGINS });
     setDirty(false);
+    setImportedSignature(null);
     onDirtyChange?.(false);
     setMessage(null);
   };
@@ -874,9 +937,14 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(
       setTitle(name || 'Belge');
       setDocumentType(name || 'Belge');
       setDirty(false);
+      setImportedSignature(imported.signature ?? null);
       onDirtyChange?.(false);
       setMessage(`İçe aktarıldı: ${file.name}`);
-      onImported?.({ html: imported.html, margins: nextMargins });
+      onImported?.({
+        html: imported.html,
+        margins: nextMargins,
+        ...(imported.signature ? { signature: imported.signature } : {}),
+      });
       window.requestAnimationFrame(() => {
         paginatePages(editor, nextMargins);
         expandUdfTabStops(editor.view.dom);
@@ -1507,9 +1575,19 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(
               {busy === 'docx' ? 'Hazırlanıyor…' : 'DOCX indir'}
             </Button>
             )}
+            {Boolean(port?.signDocument) && (
+              <Button
+                variant="secondary"
+                disabled={busy !== null || signing}
+                onClick={() => void signAndDownload()}
+              >
+                <FileDown size={16} aria-hidden="true" />
+                {signing ? 'İmzalanıyor…' : 'İmzala'}
+              </Button>
+            )}
             <Button
               className="save"
-              disabled={busy !== null}
+              disabled={busy !== null || signing}
               onClick={() => void run('udf')}
             >
               <FileDown size={16} aria-hidden="true" />
@@ -1524,6 +1602,18 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(
           {externalMessage && <p className="error">{externalMessage}</p>}
           {message && <p className="notice">{message}</p>}
         </Card>
+      )}
+
+      {importedSignature && (
+        <div className="udf-signature-banner" role="status">
+          <strong>E-imzalı belge</strong>
+          <span> · {formatSignatureBanner(importedSignature)}</span>
+        </div>
+      )}
+      {importedSignature && dirty && (
+        <div className="udf-signature-warning" role="alert">
+          Düzenleme imzayı geçersiz kılar; dışa aktarılan belge imzasız olur.
+        </div>
       )}
 
       <div className="uyap-editor" role="group" aria-label="Belge düzenleyici">
