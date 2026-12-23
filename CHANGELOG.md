@@ -1,3 +1,7 @@
+## 0.7.1 (2026-12-23)
+
+- Sürüm 0.7.1
+
 ## 0.7.0 (2026-12-22)
 
 - İmzalı `.udf` içe aktarımında `ImportedUdfDocument.signature` özeti (`signerName`, `signingTime`, `serialNumber`, `qualified`, `signerCount`); imza bloğu düzenlenebilir gövdeye girmez.
