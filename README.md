@@ -102,4 +102,4 @@ npm run build
 npm run release patch   # sürüm + tag + push (CI npm publish eder)
 ```
 
-MIT
+[MIT + NO CLAUDE (MITNC-1.0)](https://github.com/the-shop/mitnc) — [`LICENSE`](./LICENSE)
