@@ -71,6 +71,19 @@ export function findPaginationOverflow(
  *   altbilginin üst kenarına denk gelir).
  * - İlk gövde bloğu tek başına taşıyorsa `null` (boş gövde sayfası açılmaz).
  */
+/**
+ * Sonraki sayfaya taşınacak blokların ilk indeksi (yoksa `null`).
+ *
+ * Taşan blok ilk gövde bloğuysa (ör. tek başına sayfaya sığmayan tam sayfa
+ * resim/atomik blok) onu yerinde bırakıp **ardındaki** blokları taşırız;
+ * aksi hâlde taşan blok ve ardındaki tüm gövde blokları taşınır.
+ */
+export function paginationMoveStart(overflow: PaginationOverflow): number | null {
+  const start =
+    overflow.overflowIndex <= overflow.firstBody ? overflow.firstBody + 1 : overflow.overflowIndex;
+  return start < overflow.endIndex ? start : null;
+}
+
 export function findPaginationSplit(
   children: PaginationChild[],
   contentBottom: number,

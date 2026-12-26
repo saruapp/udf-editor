@@ -3,6 +3,7 @@ import {
   findPaginationOverflow,
   findPaginationSplit,
   movedCursorPosition,
+  paginationMoveStart,
   type PaginationChild,
 } from './editor-pagination';
 
@@ -65,6 +66,28 @@ describe('findPaginationSplit', () => {
       block('documentFooter', 540, 60),
     ];
     expect(findPaginationSplit(children, 600)).toBeNull();
+  });
+});
+
+describe('paginationMoveStart', () => {
+  const overflow = (overflowIndex: number, firstBody: number, endIndex: number) => ({
+    overflowIndex,
+    firstBody,
+    endIndex,
+    limit: 600,
+  });
+
+  it('normal taşmada taşan bloktan başlar', () => {
+    expect(paginationMoveStart(overflow(2, 1, 3))).toBe(2);
+  });
+
+  it('ilk gövde bloğu tek başına taşıyorsa ardındaki blokları taşır', () => {
+    // Tam sayfa resim (ilk gövde) yerinde kalır; sonraki paragraf taşınır.
+    expect(paginationMoveStart(overflow(1, 1, 3))).toBe(2);
+  });
+
+  it('ilk gövde tek başına taşıyor ve ardında blok yoksa taşınamaz', () => {
+    expect(paginationMoveStart(overflow(1, 1, 2))).toBeNull();
   });
 });
 

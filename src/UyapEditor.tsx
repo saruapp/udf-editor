@@ -10,12 +10,7 @@ import {
 import { EditorContent, useEditor, useEditorState } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import TextAlign from '@tiptap/extension-text-align';
-import {
-  Color,
-  FontFamily,
-  FontSize,
-  TextStyle,
-} from '@tiptap/extension-text-style';
+import { Color, FontFamily, FontSize, TextStyle } from '@tiptap/extension-text-style';
 import Image from '@tiptap/extension-image';
 import Highlight from '@tiptap/extension-highlight';
 import Subscript from '@tiptap/extension-subscript';
@@ -71,12 +66,7 @@ import {
   Undo2,
   Upload,
 } from 'lucide-react';
-import type {
-  UdfEditorFormat,
-  UdfEditorHandle,
-  UdfEditorMargins,
-  UdfEditorPort,
-} from './types';
+import type { UdfEditorFormat, UdfEditorHandle, UdfEditorMargins, UdfEditorPort } from './types';
 import {
   importUdfDocument,
   prepareTabText,
@@ -113,7 +103,11 @@ import {
 } from './editor-nodes';
 import { EMPTY_DOCUMENT, findTemplate, templateToDocument } from './editor-templates';
 import { pagesToExportHtml } from './editor-pages';
-import { findPaginationOverflow, movedCursorPosition } from './editor-pagination';
+import {
+  findPaginationOverflow,
+  movedCursorPosition,
+  paginationMoveStart,
+} from './editor-pagination';
 import { RibbonGroup } from './RibbonGroup';
 import { DropdownMenu, MenuItem } from './DropdownMenu';
 import { FontPicker } from './FontPicker';
@@ -131,16 +125,9 @@ import {
 import { EditorRuler, type RulerIndents } from './editor-ruler';
 import { columnResizingPluginKey } from '@tiptap/pm/tables';
 import { useFitScale } from './use-fit-scale';
-import {
-  DEFAULT_FONT_FAMILY,
-  QUICK_FONT_FAMILIES,
-  UYAP_FONT_FAMILIES,
-} from './editor-fonts';
+import { DEFAULT_FONT_FAMILY, QUICK_FONT_FAMILIES, UYAP_FONT_FAMILIES } from './editor-fonts';
 import { MAIN_COLORS, paletteRows } from './editor-colors';
-import {
-  transformText,
-  type TextCaseMode,
-} from './editor-textcase';
+import { transformText, type TextCaseMode } from './editor-textcase';
 import {
   applyFormat,
   applyParagraphStyle,
@@ -168,9 +155,7 @@ const DEFAULT_MARGINS: UdfEditorMargins = {
 const DEFAULT_FONT_SIZE = '12pt';
 
 /** UYAP 5.4.20 punto listesi (17 seçenek). */
-const FONT_SIZE_PT = [
-  8, 9, 10, 11, 12, 13, 14, 16, 18, 20, 22, 24, 26, 28, 36, 48, 72,
-];
+const FONT_SIZE_PT = [8, 9, 10, 11, 12, 13, 14, 16, 18, 20, 22, 24, 26, 28, 36, 48, 72];
 
 /** UYAP madde işareti türleri (6). */
 const BULLET_TYPES = [
@@ -214,7 +199,11 @@ const FONT_FAMILY_OPTIONS = [
  * `hint` kullanıcıya stilin ne anlama geldiğini söyler.
  */
 const BLOCK_TYPES = [
-  { value: 'paragraph', label: 'Gövde (12pt)', hint: 'Normal metin — 12 punto, 1.5 satır aralığı.' },
+  {
+    value: 'paragraph',
+    label: 'Gövde (12pt)',
+    hint: 'Normal metin — 12 punto, 1.5 satır aralığı.',
+  },
   { value: 'h1', label: 'Başlık 1 (24pt)', hint: 'Belge ana başlığı — 24 punto, kalın.' },
   { value: 'h2', label: 'Başlık 2 (20pt)', hint: 'Üst düzey bölüm başlığı — 20 punto, kalın.' },
   { value: 'h3', label: 'Başlık 3 (16pt)', hint: 'Bölüm başlığı — 16 punto, kalın.' },
@@ -314,8 +303,7 @@ function imageSize(dataUrl: string, maxWidth = 450) {
   return new Promise<{ width: number; height: number }>((resolve) => {
     const image = new window.Image();
     image.onload = () => {
-      const ratio =
-        image.naturalWidth > maxWidth ? maxWidth / image.naturalWidth : 1;
+      const ratio = image.naturalWidth > maxWidth ? maxWidth / image.naturalWidth : 1;
       resolve({
         width: Math.round(image.naturalWidth * ratio),
         height: Math.round(image.naturalHeight * ratio),
@@ -369,22 +357,20 @@ function neighborFontSize(size: number, direction: 1 | -1): number {
 }
 
 /** Puntoyu seçimdeki her metin parçası için komşu hazır değere taşır. */
-function stepFontSize(
-  editor: import('@tiptap/react').Editor,
-  direction: 1 | -1,
-): void {
+function stepFontSize(editor: import('@tiptap/react').Editor, direction: 1 | -1): void {
   const { state, view } = editor;
   const { from, to, empty } = state.selection;
 
   if (empty) {
     const current =
       Number.parseFloat(
-        textStyleValue(
-          (state.storedMarks ?? state.doc.resolve(from).marks()) as never,
-          'fontSize',
-        ),
+        textStyleValue((state.storedMarks ?? state.doc.resolve(from).marks()) as never, 'fontSize'),
       ) || 12;
-    editor.chain().focus().setFontSize(`${neighborFontSize(current, direction)}pt`).run();
+    editor
+      .chain()
+      .focus()
+      .setFontSize(`${neighborFontSize(current, direction)}pt`)
+      .run();
     return;
   }
 
@@ -453,25 +439,23 @@ export interface UyapEditorProps {
  * Şablon seçimi, dosya seçimi ve kaydetme gibi ürüne özgü akışlar **dışarıda**
  * kalır; kaydetmek için `ref.exportHtml()` + `ref.getMargins()` kullanılır.
  */
-export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(
-  function UyapEditor(
-    {
-      embedded = false,
-      headerTitle,
-      initialHtml,
-      initialTitle,
-      initialDocumentType,
-      initialMargins,
-      onDirtyChange,
-      externalMessage,
-      onImported,
-      port,
-    },
-    ref,
-  ) {  const [title, setTitle] = useState(initialTitle ?? 'Belge');
-  const [documentType, setDocumentType] = useState(
-    initialDocumentType ?? 'Dilekçe',
-  );
+export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(function UyapEditor(
+  {
+    embedded = false,
+    headerTitle,
+    initialHtml,
+    initialTitle,
+    initialDocumentType,
+    initialMargins,
+    onDirtyChange,
+    externalMessage,
+    onImported,
+    port,
+  },
+  ref,
+) {
+  const [title, setTitle] = useState(initialTitle ?? 'Belge');
+  const [documentType, setDocumentType] = useState(initialDocumentType ?? 'Dilekçe');
   const [margins, setMargins] = useState<UdfEditorMargins>(() =>
     initialMargins ? sanitizeMargins(initialMargins) : { ...DEFAULT_MARGINS },
   );
@@ -479,8 +463,7 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState<UdfEditorFormat | null>(null);
   const [signing, setSigning] = useState(false);
-  const [importedSignature, setImportedSignature] =
-    useState<UdfSignatureView | null>(null);
+  const [importedSignature, setImportedSignature] = useState<UdfSignatureView | null>(null);
   const [confirmNew, setConfirmNew] = useState(false);
   const [pendingImport, setPendingImport] = useState<File | null>(null);
   const [sizeDraft, setSizeDraft] = useState('12');
@@ -500,9 +483,7 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(
   const [linkUrl, setLinkUrl] = useState('');
   const painterRef = useRef<CapturedFormat | null>(null);
   const [painterActive, setPainterActive] = useState(false);
-  const [paletteOpen, setPaletteOpen] = useState<'highlight' | 'color' | null>(
-    null,
-  );
+  const [paletteOpen, setPaletteOpen] = useState<'highlight' | 'color' | null>(null);
   const [pageSetupOpen, setPageSetupOpen] = useState(false);
   const [paragraphOpen, setParagraphOpen] = useState(false);
   const [paragraphDraft, setParagraphDraft] = useState<ParagraphProperties>({
@@ -587,9 +568,7 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(
             // HTML boşlukları çökertiyor ve sekme metnin gerisine kayıyordu.
             const tabType = view.state.schema.nodes.udfTab;
             if (tabType) {
-              view.dispatch(
-                view.state.tr.replaceSelectionWith(tabType.create()),
-              );
+              view.dispatch(view.state.tr.replaceSelectionWith(tabType.create()));
             }
           }
           return true;
@@ -634,9 +613,7 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(
   // sayılmasın (kirli işaretlenmesin).
   useEffect(() => {
     if (!editor || !initialHtml) return;
-    const frame = window.requestAnimationFrame(() =>
-      paginationRef.current?.(editor),
-    );
+    const frame = window.requestAnimationFrame(() => paginationRef.current?.(editor));
     return () => window.cancelAnimationFrame(frame);
     // Yalnız ilk yüklemede: sonraki düzenlemeler sayfalamayı tetikler.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -699,9 +676,7 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(
     editor,
     selector: ({ editor: instance }) => {
       const page = instance ? currentPage(instance) : null;
-      const families = instance
-        ? selectionTextStyleValues(instance, 'fontFamily')
-        : [];
+      const families = instance ? selectionTextStyleValues(instance, 'fontFamily') : [];
       const sizes = instance ? selectionTextStyleValues(instance, 'fontSize') : [];
       return {
         bold: instance?.isActive('bold') ?? false,
@@ -713,14 +688,19 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(
         highlight: instance?.isActive('highlight') ?? false,
         link: instance?.isActive('link') ?? false,
         color: (instance?.getAttributes('textStyle').color as string) ?? '',
-        blockType:
-          instance?.isActive('heading', { level: 1 }) ? 'h1'
-          : instance?.isActive('heading', { level: 2 }) ? 'h2'
-          : instance?.isActive('heading', { level: 3 }) ? 'h3'
-          : instance?.isActive('heading', { level: 4 }) ? 'h4'
-          : instance?.isActive('heading', { level: 5 }) ? 'h5'
-          : instance?.isActive('heading', { level: 6 }) ? 'h6'
-          : 'paragraph',
+        blockType: instance?.isActive('heading', { level: 1 })
+          ? 'h1'
+          : instance?.isActive('heading', { level: 2 })
+            ? 'h2'
+            : instance?.isActive('heading', { level: 3 })
+              ? 'h3'
+              : instance?.isActive('heading', { level: 4 })
+                ? 'h4'
+                : instance?.isActive('heading', { level: 5 })
+                  ? 'h5'
+                  : instance?.isActive('heading', { level: 6 })
+                    ? 'h6'
+                    : 'paragraph',
         bulletList: instance?.isActive('bulletList') ?? false,
         orderedList: instance?.isActive('orderedList') ?? false,
         alignLeft: instance?.isActive({ textAlign: 'left' }) ?? false,
@@ -734,12 +714,9 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(
         fontSize: sizes.length === 1 ? sizes[0] : '',
         fontSizeMixed: sizes.length > 1,
         table: instance?.isActive('table') ?? false,
-        bulletType:
-          (instance?.getAttributes('bulletList').bulletType as string) ?? '',
-        numberType:
-          (instance?.getAttributes('orderedList').numberType as string) ?? '',
-        orderedStart:
-          (instance?.getAttributes('orderedList').start as number) ?? 1,
+        bulletType: (instance?.getAttributes('bulletList').bulletType as string) ?? '',
+        numberType: (instance?.getAttributes('orderedList').numberType as string) ?? '',
+        orderedStart: (instance?.getAttributes('orderedList').start as number) ?? 1,
         hasHeader: page?.node.firstChild?.type.name === 'documentHeader',
         hasFooter: page?.node.lastChild?.type.name === 'documentFooter',
       };
@@ -749,9 +726,7 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(
   // Punto alanı imleçteki/ seçimdeki gerçek değeri gösterir (karışık → boş).
   useEffect(() => {
     setSizeDraft(
-      state?.fontSizeMixed
-        ? ''
-        : String(state?.fontSize || DEFAULT_FONT_SIZE).replace('pt', ''),
+      state?.fontSizeMixed ? '' : String(state?.fontSize || DEFAULT_FONT_SIZE).replace('pt', ''),
     );
   }, [state?.fontSize, state?.fontSizeMixed]);
 
@@ -787,12 +762,10 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(
     const scale = fit.scale;
     const onMouseMove = (event: MouseEvent) => {
       const pluginState = columnResizingPluginKey.getState(editor.state) as
-        | { dragging?: { startX: number } | null }
-        | undefined;
+        { dragging?: { startX: number } | null } | undefined;
       const dragging = pluginState?.dragging;
       if (!dragging) return;
-      const adjusted =
-        dragging.startX + (event.clientX - dragging.startX) / scale;
+      const adjusted = dragging.startX + (event.clientX - dragging.startX) / scale;
       if (Number.isFinite(adjusted) && adjusted !== event.clientX) {
         Object.defineProperty(event, 'clientX', {
           value: adjusted,
@@ -827,8 +800,7 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(
 
   const exportFormats = port?.exportFormats ?? ['pdf', 'docx'];
   const canExportPdf = exportFormats.includes('pdf');
-  const canExportDocx =
-    exportFormats.includes('docx') && Boolean(port?.exportDocument);
+  const canExportDocx = exportFormats.includes('docx') && Boolean(port?.exportDocument);
 
   const applyFontSize = (numeric: number) => {
     if (!editor) return;
@@ -844,9 +816,7 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(
     if (!editor) return;
     const numeric = Number.parseFloat(sizeDraft.replace(',', '.'));
     if (!Number.isFinite(numeric) || numeric < 6 || numeric > 72) {
-      setSizeDraft(
-        String(state?.fontSize || DEFAULT_FONT_SIZE).replace('pt', ''),
-      );
+      setSizeDraft(String(state?.fontSize || DEFAULT_FONT_SIZE).replace('pt', ''));
       return;
     }
     applyFontSize(numeric);
@@ -887,14 +857,10 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(
       }
       if (blob) downloadBlob(blob, safeFileName(title, kind));
       setMessage(
-        kind === 'pdf'
-          ? 'PDF yazdırma penceresi açıldı.'
-          : `${kind.toUpperCase()} indirildi.`,
+        kind === 'pdf' ? 'PDF yazdırma penceresi açıldı.' : `${kind.toUpperCase()} indirildi.`,
       );
     } catch (error) {
-      setMessage(
-        error instanceof Error ? error.message : 'Belge indirilemedi.',
-      );
+      setMessage(error instanceof Error ? error.message : 'Belge indirilemedi.');
     } finally {
       setBusy(null);
     }
@@ -934,16 +900,11 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(
       const blob = new Blob([Uint8Array.from(signed)], {
         type: 'application/udf',
       });
-      const fileName = safeFileName(title, 'udf').replace(
-        /\.udf$/i,
-        '-imzali.udf',
-      );
+      const fileName = safeFileName(title, 'udf').replace(/\.udf$/i, '-imzali.udf');
       downloadBlob(blob, fileName);
       setMessage('İmzalı UDF indirildi.');
     } catch (error) {
-      setMessage(
-        error instanceof Error ? error.message : 'Belge imzalanamadı.',
-      );
+      setMessage(error instanceof Error ? error.message : 'Belge imzalanamadı.');
     } finally {
       setSigning(false);
     }
@@ -981,10 +942,9 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(
       const bytes = new Uint8Array(await file.arrayBuffer());
       const imported = await importUdfDocument(bytes);
       const nextMargins = sanitizeMargins(imported.margins);
-      editor.commands.setContent(
-        templateToDocument(prepareTabText(imported.html)),
-        { emitUpdate: false },
-      );
+      editor.commands.setContent(templateToDocument(prepareTabText(imported.html)), {
+        emitUpdate: false,
+      });
       setMargins(nextMargins);
       marginsRef.current = nextMargins;
       originalUdfRef.current = bytes;
@@ -1111,13 +1071,9 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(
     if (!page) return;
 
     const headerJSON =
-      page.node.firstChild?.type.name === 'documentHeader'
-        ? page.node.firstChild.toJSON()
-        : null;
+      page.node.firstChild?.type.name === 'documentHeader' ? page.node.firstChild.toJSON() : null;
     const footerJSON =
-      page.node.lastChild?.type.name === 'documentFooter'
-        ? page.node.lastChild.toJSON()
-        : null;
+      page.node.lastChild?.type.name === 'documentFooter' ? page.node.lastChild.toJSON() : null;
 
     if (cursorInPageChrome(editor)) {
       // Yeni sayfayı ham transaction ile ekle: `insertContentAt` mevcut açık
@@ -1130,9 +1086,7 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(
           ...(footerJSON ? [footerJSON] : []),
         ],
       });
-      editor.view.dispatch(
-        editor.state.tr.insert(page.pos + page.node.nodeSize, pageNode),
-      );
+      editor.view.dispatch(editor.state.tr.insert(page.pos + page.node.nodeSize, pageNode));
       setDirty(true);
       return;
     }
@@ -1160,10 +1114,7 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(
       let entry = pageAtIndex(tr.doc, index);
       if (!entry) return;
       if (footerJSON && entry.node.lastChild?.type.name !== 'documentFooter') {
-        tr = tr.insert(
-          entry.pos + entry.node.nodeSize - 1,
-          editor.schema.nodeFromJSON(footerJSON),
-        );
+        tr = tr.insert(entry.pos + entry.node.nodeSize - 1, editor.schema.nodeFromJSON(footerJSON));
       }
       entry = pageAtIndex(tr.doc, index);
       if (entry && headerJSON && entry.node.firstChild?.type.name !== 'documentHeader') {
@@ -1238,8 +1189,7 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(
     const patch: Record<string, string | null> = {
       'margin-left': next.leftCm > 0 ? `${cmToPt(next.leftCm)}pt` : null,
       'margin-right': next.rightCm > 0 ? `${cmToPt(next.rightCm)}pt` : null,
-      'text-indent':
-        next.firstLineCm !== 0 ? `${cmToPt(next.firstLineCm)}pt` : null,
+      'text-indent': next.firstLineCm !== 0 ? `${cmToPt(next.firstLineCm)}pt` : null,
     };
     applyParagraphStyle(editor, patch);
     setRulerIndents(next);
@@ -1313,11 +1263,7 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(
     const tr = state.tr;
     let changed = false;
 
-    const applyLevel = (
-      node: import('@tiptap/pm/model').Node,
-      pos: number,
-      level: number,
-    ) => {
+    const applyLevel = (node: import('@tiptap/pm/model').Node, pos: number, level: number) => {
       const spec: ListLevelType | undefined = pattern.levels[level - 1];
       if (!spec) return;
       if (spec.kind === 'bullet' && node.type.name === 'bulletList') {
@@ -1337,15 +1283,10 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(
     };
 
     // `startPos`: düğümün ilk çocuğunun doküman konumu (doc → 0, diğer → pos+1).
-    const walk = (
-      node: import('@tiptap/pm/model').Node,
-      startPos: number,
-      level: number,
-    ) => {
+    const walk = (node: import('@tiptap/pm/model').Node, startPos: number, level: number) => {
       node.forEach((child, offset) => {
         const childPos = startPos + offset;
-        const isList =
-          child.type.name === 'bulletList' || child.type.name === 'orderedList';
+        const isList = child.type.name === 'bulletList' || child.type.name === 'orderedList';
         if (isList) {
           applyLevel(child, childPos, level + 1);
           walk(child, childPos + 1, level + 1);
@@ -1376,9 +1317,7 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(
     }
     painterRef.current = captureFormat(editor);
     setPainterActive(true);
-    setMessage(
-      'Biçim kopyalandı; hedef metni seçip Biçim Kopyala’ya tekrar basın (Esc iptal).',
-    );
+    setMessage('Biçim kopyalandı; hedef metni seçip Biçim Kopyala’ya tekrar basın (Esc iptal).');
   };
 
   const findNext = (direction: 1 | -1) => {
@@ -1485,8 +1424,7 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(
     apply: (color: string) => void,
     clear: () => void,
   ) => {
-    const active =
-      kind === 'highlight' ? Boolean(state?.highlight) : Boolean(state?.color);
+    const active = kind === 'highlight' ? Boolean(state?.highlight) : Boolean(state?.color);
     const swatch = (hex: string, key: string) => (
       <button
         key={key}
@@ -1529,9 +1467,7 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(
           aria-label={kind === 'highlight' ? 'Vurgu renkleri' : 'Yazı renkleri'}
           aria-expanded={paletteOpen === kind}
           title="Renk paletini aç"
-          onClick={() =>
-            setPaletteOpen((current) => (current === kind ? null : kind))
-          }
+          onClick={() => setPaletteOpen((current) => (current === kind ? null : kind))}
         >
           <ChevronDown size={13} />
         </button>
@@ -1593,8 +1529,7 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(
   }
 
   const marginsChanged =
-    originalMarginsRef.current !== null &&
-    !marginsEqual(margins, originalMarginsRef.current);
+    originalMarginsRef.current !== null && !marginsEqual(margins, originalMarginsRef.current);
 
   return (
     <>
@@ -1607,10 +1542,7 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(
             <Button variant="secondary" onClick={newDocument}>
               <FilePlus2 size={16} aria-hidden="true" /> Yeni belge
             </Button>
-            <Button
-              variant="secondary"
-              onClick={() => importRef.current?.click()}
-            >
+            <Button variant="secondary" onClick={() => importRef.current?.click()}>
               <Upload size={16} aria-hidden="true" /> UDF İçe Aktar
             </Button>
             <input
@@ -1626,24 +1558,16 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(
               }}
             />
             {canExportPdf && (
-            <Button
-              variant="secondary"
-              disabled={busy !== null}
-              onClick={() => void run('pdf')}
-            >
-              <Printer size={16} aria-hidden="true" />
-              {busy === 'pdf' ? 'Hazırlanıyor…' : 'PDF indir'}
-            </Button>
+              <Button variant="secondary" disabled={busy !== null} onClick={() => void run('pdf')}>
+                <Printer size={16} aria-hidden="true" />
+                {busy === 'pdf' ? 'Hazırlanıyor…' : 'PDF indir'}
+              </Button>
             )}
             {canExportDocx && (
-            <Button
-              variant="secondary"
-              disabled={busy !== null}
-              onClick={() => void run('docx')}
-            >
-              <FileType size={16} aria-hidden="true" />
-              {busy === 'docx' ? 'Hazırlanıyor…' : 'DOCX indir'}
-            </Button>
+              <Button variant="secondary" disabled={busy !== null} onClick={() => void run('docx')}>
+                <FileType size={16} aria-hidden="true" />
+                {busy === 'docx' ? 'Hazırlanıyor…' : 'DOCX indir'}
+              </Button>
             )}
             {Boolean(port?.signDocument) && (
               <Button
@@ -1734,12 +1658,7 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(
               <ClipboardCopy size={16} />,
               editor.state.selection.empty,
             )}
-            {toolbarButton(
-              'Biçim Kopyala',
-              painterActive,
-              formatPainter,
-              <Paintbrush size={16} />,
-            )}
+            {toolbarButton('Biçim Kopyala', painterActive, formatPainter, <Paintbrush size={16} />)}
           </RibbonGroup>
 
           <RibbonGroup label="Yazı" className="uyap-ribbon-font">
@@ -1761,9 +1680,7 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(
                 value={state?.fontFamily || DEFAULT_FONT_FAMILY}
                 mixed={Boolean(state?.fontFamilyMixed)}
                 options={FONT_FAMILY_OPTIONS}
-                onChange={(font) =>
-                  editor.chain().focus().setFontFamily(font).run()
-                }
+                onChange={(font) => editor.chain().focus().setFontFamily(font).run()}
               />
             </div>
             <div className="uyap-ribbon-row">
@@ -2014,10 +1931,7 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(
                 icon={<ListTree size={16} />}
               >
                 {LIST_PATTERNS.map((pattern) => (
-                  <MenuItem
-                    key={pattern.label}
-                    onSelect={() => applyListPattern(pattern.label)}
-                  >
+                  <MenuItem key={pattern.label} onSelect={() => applyListPattern(pattern.label)}>
                     {pattern.label}
                   </MenuItem>
                 ))}
@@ -2088,21 +2002,12 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(
           </RibbonGroup>
 
           <RibbonGroup label="Ekle" className="uyap-ribbon-insert">
-            {toolbarButton(
-              'Resim ekle',
-              false,
-              pickImage,
-              <ImagePlus size={16} />,
-            )}
+            {toolbarButton('Resim ekle', false, pickImage, <ImagePlus size={16} />)}
             {toolbarButton(
               'Tablo ekle',
               false,
               () =>
-                editor
-                  .chain()
-                  .focus()
-                  .insertTable({ rows: 3, cols: 3, withHeaderRow: true })
-                  .run(),
+                editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run(),
               <Table2 size={16} />,
             )}
             {toolbarButton(
@@ -2166,11 +2071,7 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(
           </RibbonGroup>
 
           <RibbonGroup label="Arama" className="uyap-ribbon-search">
-            <DropdownMenu
-              label="Bul"
-              title="Bul / Değiştir"
-              icon={<Search size={16} />}
-            >
+            <DropdownMenu label="Bul" title="Bul / Değiştir" icon={<Search size={16} />}>
               <MenuItem onSelect={() => setSearchOpen(true)}>Bul</MenuItem>
               <MenuItem onSelect={() => setSearchOpen(true)}>Değiştir</MenuItem>
             </DropdownMenu>
@@ -2197,9 +2098,7 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(
           <div
             className="uyap-fit"
             style={
-              fit.supported && fit.fitHeight !== null
-                ? { height: `${fit.fitHeight}px` }
-                : undefined
+              fit.supported && fit.fitHeight !== null ? { height: `${fit.fitHeight}px` } : undefined
             }
           >
             <div
@@ -2244,8 +2143,8 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(
             onChange={(event) => setLinkUrl(event.target.value)}
           />
           <p className="muted small">
-            http(s), mailto veya alan adı yazın. UDF dosyası köprü taşımaz; link
-            editörde ve doğrudan yazdırılan/PDF çıktıda tıklanabilir kalır.
+            http(s), mailto veya alan adı yazın. UDF dosyası köprü taşımaz; link editörde ve
+            doğrudan yazdırılan/PDF çıktıda tıklanabilir kalır.
           </p>
           <div className="document-actions">
             {state?.link && (
@@ -2318,10 +2217,7 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(
       )}
 
       {paragraphOpen && (
-        <WorkspaceDialog
-          title="Paragraf Özellikleri"
-          onClose={() => setParagraphOpen(false)}
-        >
+        <WorkspaceDialog title="Paragraf Özellikleri" onClose={() => setParagraphOpen(false)}>
           <div className="grid2">
             <Select
               label="Satır aralığı"
@@ -2444,9 +2340,8 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(
             </span>
           </label>
           <p className="muted small">
-            Önizleme: ilk satır girintisi {paragraphDraft.firstLineIndentCm} cm,
-            sol {paragraphDraft.leftIndentCm} cm, satır aralığı{' '}
-            {paragraphDraft.lineSpacing}.
+            Önizleme: ilk satır girintisi {paragraphDraft.firstLineIndentCm} cm, sol{' '}
+            {paragraphDraft.leftIndentCm} cm, satır aralığı {paragraphDraft.lineSpacing}.
           </p>
           <div className="document-actions">
             <Button variant="secondary" onClick={() => setParagraphOpen(false)}>
@@ -2460,13 +2355,9 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(
       )}
 
       {pageSetupOpen && (
-        <WorkspaceDialog
-          title="Sayfa Yapısı"
-          onClose={() => setPageSetupOpen(false)}
-        >
+        <WorkspaceDialog title="Sayfa Yapısı" onClose={() => setPageSetupOpen(false)}>
           <p className="muted small">
-            A4 kâğıt; kenar boşlukları tüm sayfalara ve UDF/PDF çıktısına
-            uygulanır.
+            A4 kâğıt; kenar boşlukları tüm sayfalara ve UDF/PDF çıktısına uygulanır.
           </p>
           <div className="grid2">
             {(
@@ -2488,18 +2379,13 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(
                 onChange={(event) => {
                   const value = Number(event.target.value);
                   if (!Number.isFinite(value)) return;
-                  setMargins((current) =>
-                    sanitizeMargins({ ...current, [key]: value }),
-                  );
+                  setMargins((current) => sanitizeMargins({ ...current, [key]: value }));
                 }}
               />
             ))}
           </div>
           <div className="document-actions">
-            <Button
-              variant="secondary"
-              onClick={() => setMargins({ ...DEFAULT_MARGINS })}
-            >
+            <Button variant="secondary" onClick={() => setMargins({ ...DEFAULT_MARGINS })}>
               Varsayılan
             </Button>
             <Button className="save" onClick={() => setPageSetupOpen(false)}>
@@ -2558,9 +2444,7 @@ function currentPage(editor: {
 }
 
 /** İmleç sayfanın üstbilgi/altbilgi bölümünde mi? */
-function cursorInPageChrome(editor: {
-  state: import('@tiptap/pm/state').EditorState;
-}): boolean {
+function cursorInPageChrome(editor: { state: import('@tiptap/pm/state').EditorState }): boolean {
   const { $from } = editor.state.selection;
   for (let depth = $from.depth; depth > 0; depth -= 1) {
     const name = $from.node(depth).type.name;
@@ -2569,7 +2453,6 @@ function cursorInPageChrome(editor: {
   }
   return false;
 }
-
 
 /**
  * Taşan bir paragraf/başlıkta sayfanın altına sığan son satırı bulur ve
@@ -2629,10 +2512,7 @@ function findParagraphSplitPosition(
  * bölünür (PDF akışıyla aynı davranış), yalnız sığmayan devam kısmı sonraki
  * sayfaya geçer. Üstbilgi/altbilgi ilk sayfadan diğerlerine kopyalanır.
  */
-function paginatePages(
-  editor: import('@tiptap/react').Editor,
-  margins: UdfEditorMargins,
-): void {
+function paginatePages(editor: import('@tiptap/react').Editor, margins: UdfEditorMargins): void {
   // Satır bazlı bölme + blok taşıma aynı sınır için 2 tur kullanabilir.
   for (let guard = 0; guard < 200; guard += 1) {
     const doc = editor.state.doc;
@@ -2649,8 +2529,7 @@ function paginatePages(
       // Responsive ölçek: `getBoundingClientRect` görsel (ölçekli) px döner;
       // padding/border/min-height layout px olduğu için ölçekle normalize edilir.
       const pageRect = element.getBoundingClientRect();
-      const scale =
-        element.offsetWidth > 0 ? pageRect.width / element.offsetWidth : 1;
+      const scale = element.offsetWidth > 0 ? pageRect.width / element.offsetWidth : 1;
       const paddingTop = parseFloat(style.paddingTop) || 0;
       const paddingBottom = parseFloat(style.paddingBottom) || 0;
       const borderTop = parseFloat(style.borderTopWidth) || 0;
@@ -2672,13 +2551,9 @@ function paginatePages(
           // Flex sütununda alt margin de yer kaplar; ölçüme dahil edilmezse
           // sayfa A4 yüksekliğini birkaç px aşar veya geç taşar.
           const childStyle = getComputedStyle(child);
-          const marginBottom =
-            (parseFloat(childStyle.marginBottom) || 0) * scale;
+          const marginBottom = (parseFloat(childStyle.marginBottom) || 0) * scale;
           return {
-            type:
-              childIndex < pageNode.childCount
-                ? pageNode.child(childIndex).type.name
-                : '',
+            type: childIndex < pageNode.childCount ? pageNode.child(childIndex).type.name : '',
             top: rect.top,
             bottom: rect.bottom + marginBottom,
             height: rect.height + marginBottom,
@@ -2702,14 +2577,12 @@ function paginatePages(
       // akar (PDF/Word akışıyla aynı). Tablo/liste gibi bloklar bütün taşınır.
       const overflowNode = pageNode.child(splitIndex);
       if (
-        (overflowNode.type.name === 'paragraph' ||
-          overflowNode.type.name === 'heading') &&
+        (overflowNode.type.name === 'paragraph' || overflowNode.type.name === 'heading') &&
         children[splitIndex]
       ) {
         const overflowElement = children[splitIndex];
         const overflowStyle = getComputedStyle(overflowElement);
-        const overflowMarginBottom =
-          (parseFloat(overflowStyle.marginBottom) || 0) * scale;
+        const overflowMarginBottom = (parseFloat(overflowStyle.marginBottom) || 0) * scale;
         const splitPos = findParagraphSplitPosition(
           editor,
           overflowElement,
@@ -2724,13 +2597,23 @@ function paginatePages(
         }
       }
 
-      // İlk gövde bloğu bütün olarak taşınamaz (boş sayfa açılmaz); yalnız
-      // satır bazlı bölünebildiyse yukarıda işlendi.
-      if (splitIndex <= firstBody) continue;
+      // Taşan ilk gövde bloğu (ör. tam sayfa resim) bölünemiyorsa yerinde kalır;
+      // ardındaki bloklar sonraki sayfaya taşınır (yoksa sayfa taşması kalır).
+      const moveStart = paginationMoveStart({
+        overflowIndex: splitIndex,
+        firstBody,
+        endIndex,
+        limit,
+      });
+      if (moveStart === null) continue;
+      let moveOffset = pagePos + 1;
+      for (let i = 0; i < moveStart; i += 1) {
+        moveOffset += pageNode.child(i).nodeSize;
+      }
       // Taşınan gövde blokları; altbilgi (varsa) kaynak sayfada son çocuk kalır.
       const moving: unknown[] = [];
-      let movedEnd = childOffset;
-      for (let i = splitIndex; i < endIndex; i += 1) {
+      let movedEnd = moveOffset;
+      for (let i = moveStart; i < endIndex; i += 1) {
         moving.push(pageNode.child(i).toJSON());
         movedEnd += pageNode.child(i).nodeSize;
       }
@@ -2741,19 +2624,15 @@ function paginatePages(
       const tr = editor.state.tr;
       // Önce yeni sayfayı ekle, sonra taşınan blokları kaynaktan sil (altbilgi hariç).
       tr.insert(pagePos + pageNode.nodeSize, newPage);
-      tr.delete(childOffset, movedEnd);
+      tr.delete(moveOffset, movedEnd);
       editor.view.dispatch(tr);
       // İmleç taşınan bloktaysa yeni sayfada aynı göreli konuma gider
       // (eski davranış: sayfa sonuna, tabloda son hücreye atlıyordu).
       const target = pageAtIndex(editor.state.doc, index + 1);
       const mapped = target
-        ? movedCursorPosition(selectionFrom, childOffset, movedEnd, target.pos + 1)
+        ? movedCursorPosition(selectionFrom, moveOffset, movedEnd, target.pos + 1)
         : null;
-      if (
-        mapped !== null &&
-        mapped >= 0 &&
-        mapped <= editor.state.doc.content.size
-      ) {
+      if (mapped !== null && mapped >= 0 && mapped <= editor.state.doc.content.size) {
         editor.commands.setTextSelection(mapped);
         editor.commands.focus();
       }
@@ -2768,13 +2647,9 @@ function paginatePages(
   if (doc.childCount === 0) return;
   const first = doc.child(0);
   const headerJSON =
-    first.firstChild?.type.name === 'documentHeader'
-      ? first.firstChild.toJSON()
-      : null;
+    first.firstChild?.type.name === 'documentHeader' ? first.firstChild.toJSON() : null;
   const footerJSON =
-    first.lastChild?.type.name === 'documentFooter'
-      ? first.lastChild.toJSON()
-      : null;
+    first.lastChild?.type.name === 'documentFooter' ? first.lastChild.toJSON() : null;
   if (!headerJSON && !footerJSON) return;
 
   for (let index = 0; index < doc.childCount; index += 1) {
@@ -2782,14 +2657,8 @@ function paginatePages(
     let tr = editor.state.tr;
     let pagePos = 0;
     for (let i = 0; i < index; i += 1) pagePos += doc.child(i).nodeSize;
-    if (
-      footerJSON &&
-      page.lastChild?.type.name !== 'documentFooter'
-    ) {
-      tr = tr.insert(
-        pagePos + page.nodeSize - 1,
-        editor.schema.nodeFromJSON(footerJSON),
-      );
+    if (footerJSON && page.lastChild?.type.name !== 'documentFooter') {
+      tr = tr.insert(pagePos + page.nodeSize - 1, editor.schema.nodeFromJSON(footerJSON));
     }
     const current = tr.doc.child(index);
     if (headerJSON && current.firstChild?.type.name !== 'documentHeader') {
@@ -2800,10 +2669,7 @@ function paginatePages(
 }
 
 /** Belgedeki N. sayfa (transaction sonrası). */
-function pageAtIndex(
-  doc: import('@tiptap/pm/model').Node,
-  index: number,
-): PagePosition | null {
+function pageAtIndex(doc: import('@tiptap/pm/model').Node, index: number): PagePosition | null {
   let target: PagePosition | null = null;
   let current = 0;
   doc.forEach((node, offset) => {

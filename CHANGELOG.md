@@ -1,3 +1,7 @@
+## 0.7.4 (2026-12-27)
+
+- Tam sayfa resimli belgeler (her paragrafta tek resim) sayfa bölmeyi düzeltir: taşan ilk gövde bloğu (ör. resim) yerinde kalır, ardındaki bloklar sonraki sayfaya taşınır (`paginationMoveStart`). Resim boyutları (`width`/`height`) korunur; `js-udf-tools ^0.12.11`.
+
 ## 0.7.3 (2026-12-27)
 
 - İmzalı belgeye yeniden imza atma (eş-imza): belge değiştirilmediyse orijinal `content.xml` + mevcut `sign.sgn` taban alınır; yeni imza eski imzaların üzerine yazılmaz, eklenir (UYAP gibi tek `sign.sgn` içinde çok imza). İmza eklemek "değişiklik" sayılmaz; sonraki indirmeler yeni imzalı baytları korur. İçerik/kenar boşluğu değiştiyse imza anlamını yitirir (yeniden üretim + uyarı).
