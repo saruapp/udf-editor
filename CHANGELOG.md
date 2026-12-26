@@ -1,3 +1,8 @@
+## 0.7.5 (2026-12-27)
+
+- Editörde resim boyutlandırma: `@tiptap/extension-image` `resize` etkin (köşe tutamaçları, oran korunur, min 20px). Değişen `width`/`height` dışa aktarımda px→pt UDF'e yazılır.
+- UDF resim boyutları pt→px render edilir (tam sayfa resimler doğru boyutta görünür); `js-udf-tools ^0.12.12`.
+
 ## 0.7.4 (2026-12-27)
 
 - Tam sayfa resimli belgeler (her paragrafta tek resim) sayfa bölmeyi düzeltir: taşan ilk gövde bloğu (ör. resim) yerinde kalır, ardındaki bloklar sonraki sayfaya taşınır (`paginationMoveStart`). Resim boyutları (`width`/`height`) korunur; `js-udf-tools ^0.12.11`.

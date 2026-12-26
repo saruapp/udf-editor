@@ -541,7 +541,17 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(function 
       TemplateTableRow,
       TemplateTableCell,
       TemplateTableHeader,
-      Image.configure({ allowBase64: true, inline: false }),
+      Image.configure({
+        allowBase64: true,
+        inline: false,
+        resize: {
+          enabled: true,
+          directions: ['top-left', 'top-right', 'bottom-left', 'bottom-right'],
+          minWidth: 20,
+          minHeight: 20,
+          alwaysPreserveAspectRatio: true,
+        },
+      }),
       DocumentHeader,
       DocumentFooter,
       UdfTab,
