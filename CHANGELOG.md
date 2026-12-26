@@ -1,3 +1,8 @@
+## 0.7.3 (2026-12-27)
+
+- İmzalı belgeye yeniden imza atma (eş-imza): belge değiştirilmediyse orijinal `content.xml` + mevcut `sign.sgn` taban alınır; yeni imza eski imzaların üzerine yazılmaz, eklenir (UYAP gibi tek `sign.sgn` içinde çok imza). İmza eklemek "değişiklik" sayılmaz; sonraki indirmeler yeni imzalı baytları korur. İçerik/kenar boşluğu değiştiyse imza anlamını yitirir (yeniden üretim + uyarı).
+- `js-udf-tools ^0.12.10` bağımlılığı.
+
 ## 0.7.2 (2026-12-26)
 
 - Çok imzalı `.udf`: `ImportedUdfDocument.signature.signers` tüm imzalayanları (`signerName`, `signingTime`, `serialNumber`, `qualified`) taşır; bilgi çubuğu hepsini listeler (`İmzalayanlar (N): …`). `signerName`/`signerCount` alanları geriye uyumludur (ilk imzalayan).

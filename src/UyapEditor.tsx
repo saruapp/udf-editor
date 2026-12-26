@@ -906,9 +906,31 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(
     setSigning(true);
     setMessage(null);
     try {
-      const udf = Uint8Array.from(await exportUdfBytes(html, margins));
+      // Değişiklik yoksa orijinal baytlar taban alınır: `content.xml` ve
+      // önceki `sign.sgn` imzaları korunur; `signUdfDocument` yeni imzayı
+      // eskilerin üzerine yazmak yerine ekler (eş-imza). İçerik değiştiyse
+      // eski imzalar geçersizdir → belge yeniden üretilir.
+      const original = preservedUdfBytes({
+        dirty,
+        original: originalUdfRef.current,
+        margins,
+        originalMargins: originalMarginsRef.current,
+      });
+      const udf = original ?? Uint8Array.from(await exportUdfBytes(html, margins));
       const { signSgn } = await port.signDocument({ udf });
       const signed = await attachUdfSignature(udf, Uint8Array.from(signSgn));
+      if (original) {
+        // İmza eklemek "değişiklik" değildir: yeni imzalı baytlar sonraki
+        // indirme/imza turlarının tabanı olur; dirty işaretlenmez.
+        originalUdfRef.current = signed;
+        originalMarginsRef.current = margins;
+        try {
+          const refreshed = await importUdfDocument(signed);
+          if (refreshed.signature) setImportedSignature(refreshed.signature);
+        } catch {
+          /* özet güncellenemezse indirme etkilenmez */
+        }
+      }
       const blob = new Blob([Uint8Array.from(signed)], {
         type: 'application/udf',
       });

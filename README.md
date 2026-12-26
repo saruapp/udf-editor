@@ -96,6 +96,9 @@ zaman, nitelikli elektronik sertifika) gösterilir; içerik veya kenar boşluğu
 değiştirilirse "Düzenleme imzayı geçersiz kılar" uyarısı çıkar. `onImported`
 geri çağrısı `signature` özetini de taşır.
 
+İmzalı belgede değişiklik yapmadan "İmzala" denirse mevcut imzalar korunur ve
+yeni imza eklenir (eş-imza); imza eklemek belgeyi "değiştirilmiş" yapmaz.
+
 ## Geliştirme
 
 ```bash
