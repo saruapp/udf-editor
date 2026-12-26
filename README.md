@@ -85,14 +85,16 @@ print'i — sunucusuz; `printPdf` ile özel motor) ve **DOCX indir** (port)
 import { importUdfFile } from 'udf-editor';
 
 const { html, margins, signature } = await importUdfFile(file);
-// signature?: { signerName?, signingTime?, serialNumber?, qualified?, signerCount }
-// İmza bloğu düzenlenebilir gövdeye girmez; dışa aktarılan UDF her zaman imzasızdır.
+// signature?: { signerName?, signingTime?, serialNumber?, qualified?, signerCount,
+//               signers: Array<{ signerName?, signingTime?, serialNumber?, qualified? }> }
+// İmza bloğu düzenlenebilir gövdeye girmez. Değişiklik yapmadan UDF indirince
+// orijinal baytlar (imzalar) korunur; düzenleme imzayı düşürür.
 ```
 
-İmzalı `.udf` açıldığında editör üstünde bilgi çubuğu (imzalayan, zaman,
-nitelikli elektronik sertifika) gösterilir; içerik değiştirilirse "Düzenleme
-imzayı geçersiz kılar" uyarısı çıkar. `onImported` geri çağrısı `signature`
-özetini de taşır.
+İmzalı `.udf` açıldığında editör üstünde bilgi çubuğu (tüm imzalayanlar,
+zaman, nitelikli elektronik sertifika) gösterilir; içerik veya kenar boşluğu
+değiştirilirse "Düzenleme imzayı geçersiz kılar" uyarısı çıkar. `onImported`
+geri çağrısı `signature` özetini de taşır.
 
 ## Geliştirme
 

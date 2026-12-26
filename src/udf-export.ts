@@ -29,3 +29,30 @@ export async function exportUdfBytes(
   );
   return htmlToUdfBytes(prepared, { margins });
 }
+
+/**
+ * Değişiklik yoksa içe aktarılan **orijinal UDF baytlarını** (imzalıysa
+ * `sign.sgn` dahil) aynen mi döndüreceğiz?
+ *
+ * - `dirty` (içerik düzenlendi) → `null`: baytlar yeniden üretilir (imza düşer;
+ *   UYAP davranışı ve mevcut uyarı bunu söyler).
+ * - Kenar boşlukları içe aktarım anındakiyle aynı olmalı (`pageFormat`).
+ * - Orijinal bayt yoksa (yeni/imzasız belge) → `null`.
+ */
+/** İki kenar boşluğu kümesi birebir aynı mı? (cm) */
+export function marginsEqual(a: UdfEditorMargins, b: UdfEditorMargins): boolean {
+  return (
+    a.top === b.top && a.bottom === b.bottom && a.left === b.left && a.right === b.right
+  );
+}
+
+export function preservedUdfBytes(options: {
+  dirty: boolean;
+  original: Uint8Array | null;
+  margins: UdfEditorMargins;
+  originalMargins: UdfEditorMargins | null;
+}): Uint8Array | null {
+  const { dirty, original, margins, originalMargins } = options;
+  if (dirty || !original || !originalMargins) return null;
+  return marginsEqual(margins, originalMargins) ? original : null;
+}

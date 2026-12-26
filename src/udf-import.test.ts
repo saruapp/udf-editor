@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { SIGNED_SAMPLE_BASE64 } from '../test/fixtures/signed-sample';
 import { exportUdfBytes } from './udf-export';
-import { importUdfDocument } from './udf-import';
+import { importUdfDocument, prepareTabText } from './udf-import';
 
 /**
  * SPEC §10.3 — `importUdfDocument` imza özeti döndürür; imza bloğu düzenlenebilir
@@ -25,6 +25,12 @@ describe('importUdfDocument — imza özeti (SPEC §10.3)', () => {
       '1F8C8B7A436F8EC0671EFC84E4D858E3828B2BC5',
     );
     expect(result.signature?.signingTime).toMatch(/^2026-12-21T22:00:44/);
+    expect(result.signature?.signers).toEqual([
+      expect.objectContaining({
+        signerName: 'TEST İMZALAYAN',
+        qualified: true,
+      }),
+    ]);
   });
 
   it('imza bloğu düzenlenebilir gövdeye girmez', async () => {
@@ -43,5 +49,20 @@ describe('importUdfDocument — imza özeti (SPEC §10.3)', () => {
     const result = await importUdfDocument(unsigned);
     expect(result.signature).toBeUndefined();
     expect(result.html).toContain('İmzasız belge');
+  });
+});
+
+describe('prepareTabText — ham sekme metni', () => {
+  it('ham \t metnini span.udf-tab düğümüne çevirir', () => {
+    const prepared = prepareTabText('<p>Ad:\tAli</p>');
+    expect(prepared).toContain('<span class="udf-tab">\t</span>');
+    expect(prepared).not.toMatch(/(?<!>)\t/);
+  });
+
+  it('zaten span.udf-tab içindeki sekmeyi iç içe sarmaz', () => {
+    const prepared = prepareTabText(
+      '<p>Ad:<span class="udf-tab">\t</span>Ali</p>',
+    );
+    expect(prepared).toBe('<p>Ad:<span class="udf-tab">\t</span>Ali</p>');
   });
 });

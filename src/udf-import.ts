@@ -5,12 +5,17 @@ import type { UdfEditorMargins } from './types';
 /**
  * SPEC §10.3 — İmzalı UDF'den UI'a güvenli imza özeti (ham bayt taşımaz).
  */
-export interface UdfSignatureView {
+export interface UdfSignatureSigner {
   signerName?: string;
   signingTime?: string;
   serialNumber?: string;
   qualified?: boolean;
+}
+
+export interface UdfSignatureView extends UdfSignatureSigner {
   signerCount: number;
+  /** Tüm imzalayanlar (çok imzalı belgelerde `signerInfos` sırasıyla). */
+  signers: UdfSignatureSigner[];
 }
 
 /** `.udf` içe aktarımının editör girdisi. */
@@ -31,9 +36,10 @@ export interface ImportedUdfDocument {
  * düzenleme, sunucu görüntüleyicisiyle aynı içeriği görür.
  *
  * SPEC §10.3: `parseUdf` imza metadata'sı döndürürse `signature` özeti
- * (ilk imzalayanın CN/seri/zaman/qualified bilgisi + `signerCount`) eklenir;
- * render `showSignature: false` ile çağrılır (imza bloğu düzenlenebilir gövdeye
- * girmez). İmzasız belgede `signature` tanımsızdır.
+ * (ilk imzalayanın CN/seri/zaman/qualified bilgisi + `signerCount` + tüm
+ * imzalayanların listesi `signers`) eklenir; render `showSignature: false`
+ * ile çağrılır (imza bloğu düzenlenebilir gövdeye girmez). İmzasız belgede
+ * `signature` tanımsızdır.
  */
 export async function importUdfDocument(
   bytes: Uint8Array | ArrayBuffer,
@@ -50,14 +56,22 @@ export async function importUdfDocument(
   };
 }
 
-function signatureView(signers: UdfSignerSummary[]): UdfSignatureView {
-  const first = signers[0];
+function toSignerView(signer: UdfSignerSummary): UdfSignatureSigner {
   return {
-    ...(first?.commonName ? { signerName: first.commonName } : {}),
-    ...(first?.signingTime ? { signingTime: first.signingTime } : {}),
-    ...(first?.serialNumber ? { serialNumber: first.serialNumber } : {}),
-    ...(first?.qualified !== undefined ? { qualified: first.qualified } : {}),
-    signerCount: signers.length,
+    ...(signer.commonName ? { signerName: signer.commonName } : {}),
+    ...(signer.signingTime ? { signingTime: signer.signingTime } : {}),
+    ...(signer.serialNumber ? { serialNumber: signer.serialNumber } : {}),
+    ...(signer.qualified !== undefined ? { qualified: signer.qualified } : {}),
+  };
+}
+
+function signatureView(signers: UdfSignerSummary[]): UdfSignatureView {
+  const views = signers.map(toSignerView);
+  const first = views[0] ?? {};
+  return {
+    ...first,
+    signerCount: views.length,
+    signers: views,
   };
 }
 
@@ -72,6 +86,16 @@ export async function importUdfFile(file: Blob): Promise<ImportedUdfDocument> {
  * Editör Tiptap `UdfTab` atomu bu span'i tanır; böylece sekme genişliği
  * `data-tab-stops` duraklarına göre ölçülerek hizalanır.
  */
+/** Metin düğümü zaten bir `span.udf-tab` içinde mi? (İç içe sarma olmasın.) */
+function insideUdfTab(node: Text): boolean {
+  let parent = node.parentElement;
+  while (parent) {
+    if (parent.classList.contains('udf-tab')) return true;
+    parent = parent.parentElement;
+  }
+  return false;
+}
+
 export function prepareTabText(html: string): string {
   if (!html.includes('	')) return html;
   const template = document.createElement('template');
@@ -80,7 +104,9 @@ export function prepareTabText(html: string): string {
   const nodes: Text[] = [];
   let current = walker.nextNode();
   while (current) {
-    if (current.nodeValue?.includes('	')) nodes.push(current as Text);
+    if (current.nodeValue?.includes('	') && !insideUdfTab(current as Text)) {
+      nodes.push(current as Text);
+    }
     current = walker.nextNode();
   }
   for (const node of nodes) {

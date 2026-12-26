@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseUdf, renderUdfHtml, udfToHtml } from 'js-udf-tools/browser';
-import { exportUdfBytes } from './udf-export';
+import { exportUdfBytes, marginsEqual, preservedUdfBytes } from './udf-export';
 
 const MARGINS = { top: 3, right: 2, bottom: 1, left: 1.5 };
 
@@ -82,5 +82,73 @@ describe('exportUdfBytes', () => {
     const bytes = await exportUdfBytes(SAMPLE, MARGINS);
     const doc = await parseUdf(bytes);
     expect(doc.signature).toBeUndefined();
+  });
+});
+
+/**
+ * İmzalı belgede değişiklik yapmadan dışa aktarma orijinal baytları (imzaları)
+ * korur; düzenleme/kenar boşluğu değişikliği imzayı düşürür (UYAP davranışı).
+ */
+describe('preservedUdfBytes', () => {
+  const original = new Uint8Array([1, 2, 3]);
+
+  it('değişiklik yok ve boşluklar aynıysa orijinal baytları döndürür', () => {
+    expect(
+      preservedUdfBytes({
+        dirty: false,
+        original,
+        margins: { ...MARGINS },
+        originalMargins: { ...MARGINS },
+      }),
+    ).toBe(original);
+  });
+
+  it('düzenlenmişse (dirty) orijinal baytları korumaz', () => {
+    expect(
+      preservedUdfBytes({
+        dirty: true,
+        original,
+        margins: { ...MARGINS },
+        originalMargins: { ...MARGINS },
+      }),
+    ).toBeNull();
+  });
+
+  it('kenar boşluğu değiştiyse orijinal baytları korumaz', () => {
+    expect(
+      preservedUdfBytes({
+        dirty: false,
+        original,
+        margins: { ...MARGINS, left: 2 },
+        originalMargins: { ...MARGINS },
+      }),
+    ).toBeNull();
+  });
+
+  it('orijinal bayt veya boşluk kaydı yoksa null döner', () => {
+    expect(
+      preservedUdfBytes({
+        dirty: false,
+        original: null,
+        margins: { ...MARGINS },
+        originalMargins: { ...MARGINS },
+      }),
+    ).toBeNull();
+    expect(
+      preservedUdfBytes({
+        dirty: false,
+        original,
+        margins: { ...MARGINS },
+        originalMargins: null,
+      }),
+    ).toBeNull();
+  });
+
+  it('marginsEqual tüm kenarları karşılaştırır', () => {
+    expect(marginsEqual({ ...MARGINS }, { ...MARGINS })).toBe(true);
+    expect(marginsEqual({ ...MARGINS }, { ...MARGINS, top: 1 })).toBe(false);
+    expect(marginsEqual({ ...MARGINS }, { ...MARGINS, right: 1 })).toBe(false);
+    expect(marginsEqual({ ...MARGINS }, { ...MARGINS, bottom: 2 })).toBe(false);
+    expect(marginsEqual({ ...MARGINS }, { ...MARGINS, left: 1 })).toBe(false);
   });
 });

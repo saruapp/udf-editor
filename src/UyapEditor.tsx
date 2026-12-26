@@ -77,8 +77,13 @@ import type {
   UdfEditorMargins,
   UdfEditorPort,
 } from './types';
-import { importUdfFile, prepareTabText, type UdfSignatureView } from './udf-import';
-import { exportUdfBytes } from './udf-export';
+import {
+  importUdfDocument,
+  prepareTabText,
+  type UdfSignatureSigner,
+  type UdfSignatureView,
+} from './udf-import';
+import { exportUdfBytes, marginsEqual, preservedUdfBytes } from './udf-export';
 import { printDocument } from './print-pdf';
 import { UdfTab } from './editor-tab';
 import { attachUdfSignature, expandUdfTabStops } from 'js-udf-tools/browser';
@@ -264,14 +269,25 @@ function formatSignatureTime(value: string | undefined): string | undefined {
   }
 }
 
-function formatSignatureBanner(signature: UdfSignatureView): string {
-  const parts: string[] = [
-    `İmzalayan: ${signature.signerName ?? 'bilinmiyor'}`,
-  ];
-  const time = formatSignatureTime(signature.signingTime);
+function formatSignerLine(signer: UdfSignatureSigner): string {
+  const parts: string[] = [`İmzalayan: ${signer.signerName ?? 'bilinmiyor'}`];
+  const time = formatSignatureTime(signer.signingTime);
   if (time) parts.push(time);
-  if (signature.qualified) parts.push('Nitelikli elektronik sertifika');
+  if (signer.qualified) parts.push('Nitelikli elektronik sertifika');
   return parts.join(' · ');
+}
+
+function formatSignatureBanner(signature: UdfSignatureView): string {
+  const signers = signature.signers ?? [];
+  if (signers.length > 1) {
+    const entries = signers.map((signer) => {
+      const name = signer.signerName ?? 'bilinmiyor';
+      const time = formatSignatureTime(signer.signingTime);
+      return time ? `${name} (${time})` : name;
+    });
+    return `İmzalayanlar (${signers.length}): ${entries.join(' | ')}`;
+  }
+  return formatSignerLine(signers[0] ?? signature);
 }
 
 /** Windows/macOS dosya adlarında güvenli olmayan karakterleri temizler. */
@@ -496,6 +512,9 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(
   const imageRef = useRef<HTMLInputElement>(null);
   const importRef = useRef<HTMLInputElement>(null);
   const marginsRef = useRef(margins);
+  /** İçe aktarılan dosyanın ham baytları (değişiklik yoksa imzaları korur). */
+  const originalUdfRef = useRef<Uint8Array | null>(null);
+  const originalMarginsRef = useRef<UdfEditorMargins | null>(null);
   const isPaginatingRef = useRef(false);
   const paginationFrameRef = useRef<number | null>(null);
   const paginationRef = useRef<((instance: import('@tiptap/react').Editor) => void) | null>(null);
@@ -843,7 +862,17 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(
     try {
       let blob: Blob | null = null;
       if (kind === 'udf') {
-        blob = new Blob([Uint8Array.from(await exportUdfBytes(html, margins))], {
+        // Hiç değişiklik yoksa içe aktarılan orijinal baytlar (imzalıysa
+        // `sign.sgn` dahil) aynen indirilir; düzenleme/kenar boşluğu değişikliği
+        // imzayı geçersiz kılar → yeniden üretilir (imzasız).
+        const original = preservedUdfBytes({
+          dirty,
+          original: originalUdfRef.current,
+          margins,
+          originalMargins: originalMarginsRef.current,
+        });
+        const bytes = original ?? (await exportUdfBytes(html, margins));
+        blob = new Blob([Uint8Array.from(bytes)], {
           type: 'application/udf',
         });
       } else if (kind === 'pdf') {
@@ -915,6 +944,8 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(
     setTitle('Belge');
     setDocumentType('Dilekçe');
     setMargins({ ...DEFAULT_MARGINS });
+    originalUdfRef.current = null;
+    originalMarginsRef.current = null;
     setDirty(false);
     setImportedSignature(null);
     onDirtyChange?.(false);
@@ -925,7 +956,8 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(
   const applyImport = async (file: File) => {
     if (!editor) return;
     try {
-      const imported = await importUdfFile(file);
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const imported = await importUdfDocument(bytes);
       const nextMargins = sanitizeMargins(imported.margins);
       editor.commands.setContent(
         templateToDocument(prepareTabText(imported.html)),
@@ -933,6 +965,8 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(
       );
       setMargins(nextMargins);
       marginsRef.current = nextMargins;
+      originalUdfRef.current = bytes;
+      originalMarginsRef.current = nextMargins;
       const name = file.name.replace(/\.udf$/i, '');
       setTitle(name || 'Belge');
       setDocumentType(name || 'Belge');
@@ -946,7 +980,17 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(
         ...(imported.signature ? { signature: imported.signature } : {}),
       });
       window.requestAnimationFrame(() => {
-        paginatePages(editor, nextMargins);
+        if (editor.isDestroyed) return;
+        // Sayfalama kendi transaction'larını üretir; "kullanıcı değişikliği"
+        // sayılmamalı (dirty olursa orijinal imzalı baytlar korunamaz).
+        isPaginatingRef.current = true;
+        try {
+          paginatePages(editor, nextMargins);
+        } finally {
+          window.requestAnimationFrame(() => {
+            isPaginatingRef.current = false;
+          });
+        }
         expandUdfTabStops(editor.view.dom);
       });
     } catch {
@@ -1526,6 +1570,10 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(
     return <p className="muted">Editör yükleniyor…</p>;
   }
 
+  const marginsChanged =
+    originalMarginsRef.current !== null &&
+    !marginsEqual(margins, originalMarginsRef.current);
+
   return (
     <>
       {!embedded && (
@@ -1610,7 +1658,7 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(
           <span> · {formatSignatureBanner(importedSignature)}</span>
         </div>
       )}
-      {importedSignature && dirty && (
+      {importedSignature && (dirty || marginsChanged) && (
         <div className="udf-signature-warning" role="alert">
           Düzenleme imzayı geçersiz kılar; dışa aktarılan belge imzasız olur.
         </div>

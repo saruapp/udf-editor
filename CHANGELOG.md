@@ -1,3 +1,10 @@
+## 0.7.2 (2026-12-26)
+
+- Çok imzalı `.udf`: `ImportedUdfDocument.signature.signers` tüm imzalayanları (`signerName`, `signingTime`, `serialNumber`, `qualified`) taşır; bilgi çubuğu hepsini listeler (`İmzalayanlar (N): …`). `signerName`/`signerCount` alanları geriye uyumludur (ilk imzalayan).
+- İmzalı belgede değişiklik yapmadan UDF indirme orijinal baytları (`sign.sgn` dahil) korur; içerik veya kenar boşluğu değişince imza düşer (UYAP davranışı) ve uyarı gösterilir.
+- İçe aktarma sonrası otomatik sayfalama `dirty` işaretlemez; `prepareTabText` mevcut `span.udf-tab` düğümlerini iç içe sarmaz.
+- `js-udf-tools ^0.12.7` bağımlılığı (girintili paragrafta `TabSet` konumu).
+
 ## 0.7.1 (2026-12-23)
 
 - Sürüm 0.7.1
