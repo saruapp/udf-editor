@@ -373,9 +373,12 @@
 .uyap-fit {
   position: relative;
   width: 100%;
-  /* Absolute+transform canvas'ın layout kutusu 21cm kalır; taşan iç kutu
-     paper'ın scroll genişliğine sızmasın (görsel sığdırma zaten scale ile). */
-  overflow: hidden;
+  /* Absolute+transform canvas'ın layout kutusu 21cm kalır; yatay taşan iç
+     kutu paper'ın scroll genişliğine sızmasın (görsel sığdırma zaten scale
+     ile). Dikey taşma görünür kalır: ResizeObserver yüksekliği bir kare
+     gecikmeli güncellerken yeni satırlar `hidden` ile kırpılmasın. */
+  overflow-x: clip;
+  overflow-y: visible;
 }
 
 .uyap-canvas {

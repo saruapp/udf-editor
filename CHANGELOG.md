@@ -1,3 +1,10 @@
+## 0.7.9 (2026-12-27)
+
+- Sayfalama transaction'ları kullanıcı işleminin undo olayına bağlanır (`appendedTransaction`): Ctrl+Z/Ctrl+Y sayfalamayı ayrı adım olarak geri almaz; kullanıcı değişikliğiyle birlikte satır bölme/taşıma da geri alınır/yeniden uygulanır. İçe aktarma sayfalaması undo geçmişine girmez.
+- Üstbilgi/altbilgi kopyalama döngüsü her sayfada güncel `doc`'u okur; çok sayfalı belgede önceki sayfaya eklenen chrome sonraki sayfaların konumunu kaydırmaz.
+- Satır bölme noktası grapheme sınırına indirgenir (`snapTextSplitIndex`): emoji vekil çifti, birleşik işaret, varyasyon seçicisi ve ZWJ zinciri bölünmez.
+- `.uyap-fit` yalnız yatayda kırpar (`overflow-x: clip`); yükseklik ölçümü bir kare geciktiğinde dikey taşan yeni satırlar kırpılmaz.
+
 ## 0.7.8 (2026-12-27)
 
 - Sayfalama artık **çift yönlü**: üstteki boşluklar silinince sayfa sonunda taşan satırlar/bloklar önceki sayfanın boş alanına geri akar (Word/UYAP davranışı). Boşalan sayfa otomatik kapanır; manuel "Yeni sayfa" sınırları (`manualBreak`) korunur.

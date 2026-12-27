@@ -11,6 +11,7 @@ import {
   paginationMoveStart,
   paragraphPullThreshold,
   shouldJoinPulledBlock,
+  snapTextSplitIndex,
   wholeBlockFits,
   type FlowBlockLike,
   type PaginationChild,
@@ -192,6 +193,36 @@ describe('continuation (sayfa sonunda bölünen paragraf parçaları)', () => {
       continuationJoinOffset(normalLast, node('paragraph', { continuation: true })),
     ).toBeNull();
     expect(continuationJoinOffset([], node('paragraph', { continuation: true }))).toBeNull();
+  });
+});
+
+describe('snapTextSplitIndex (grapheme sınırı)', () => {
+  it('düz ASCII metinde indeksi değiştirmez', () => {
+    expect(snapTextSplitIndex('Merhaba', 3)).toBe(3);
+    expect(snapTextSplitIndex('Merhaba', 0)).toBe(0);
+    expect(snapTextSplitIndex('Merhaba', 7)).toBe(7);
+  });
+
+  it('emoji vekil çiftinin ortasından bölmez (çiftin başına döner)', () => {
+    // 'a😀b': a=0, 😀=1..2 (high=1, low=2), b=3
+    const text = 'a😀b';
+    expect(snapTextSplitIndex(text, 2)).toBe(1);
+    expect(snapTextSplitIndex(text, 3)).toBe(3);
+    expect(snapTextSplitIndex(text, 1)).toBe(1);
+  });
+
+  it('birleşik işareti taban karakterinden ayırmaz', () => {
+    // 'e\u0301x': e=0, birleşik işaret=1, x=2
+    expect(snapTextSplitIndex('e\u0301x', 1)).toBe(0);
+    expect(snapTextSplitIndex('e\u0301x', 2)).toBe(2);
+  });
+
+  it('varyasyon seçicisi ve ZWJ emoji zincirini bölmez', () => {
+    expect(snapTextSplitIndex('a\u2764\uFE0Fb', 2)).toBe(1); // kalp + VS16
+    // '👨\u200D👩\u200D👧x': aile zinciri 0..7, x=8
+    const family = '👨\u200D👩\u200D👧x';
+    expect(snapTextSplitIndex(family, 3)).toBe(0);
+    expect(snapTextSplitIndex(family, 8)).toBe(8);
   });
 });
 

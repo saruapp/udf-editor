@@ -112,6 +112,7 @@ import {
   movedCursorPosition,
   paginationMoveStart,
   shouldJoinPulledBlock,
+  snapTextSplitIndex,
   wholeBlockFits,
   type PaginationChild,
 } from './editor-pagination';
@@ -506,7 +507,13 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(function 
   const originalMarginsRef = useRef<UdfEditorMargins | null>(null);
   const isPaginatingRef = useRef(false);
   const paginationFrameRef = useRef<number | null>(null);
-  const paginationRef = useRef<((instance: import('@tiptap/react').Editor) => void) | null>(null);
+  const paginationRef = useRef<
+    | ((
+        instance: import('@tiptap/react').Editor,
+        sourceTransaction?: import('@tiptap/pm/state').Transaction | null,
+      ) => void)
+    | null
+  >(null);
   const fit = useFitScale();
 
   const editor = useEditor({
@@ -622,7 +629,9 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(function 
       onDirtyChange?.(true);
       if (!transaction.docChanged) return;
       // Yazarken sayfa taşarsa içeriği otomatik olarak sonraki A4 sayfaya taşı.
-      paginationRef.current?.(instance);
+      // Kaynak transaction geçirilir: sayfalama adımları aynı undo olayına
+      // eklenir (Ctrl+Z sayfalamayı ayrı adım olarak geri almaz).
+      paginationRef.current?.(instance, transaction);
     },
   });
 
@@ -653,7 +662,7 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(function 
   }, [dirty]);
 
   // Otomatik sayfalama: her belge değişikliğinde (rAF ile) taşan blokları taşı.
-  paginationRef.current = (instance) => {
+  paginationRef.current = (instance, sourceTransaction = null) => {
     if (paginationFrameRef.current !== null) {
       cancelAnimationFrame(paginationFrameRef.current);
     }
@@ -662,7 +671,7 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(function 
       if (isPaginatingRef.current) return;
       isPaginatingRef.current = true;
       try {
-        paginatePages(instance, marginsRef.current);
+        paginatePages(instance, marginsRef.current, sourceTransaction);
       } finally {
         // Kendi dispatch'imizin onUpdate'i yeniden sayfalamayı tetiklemesin.
         requestAnimationFrame(() => {
@@ -2517,7 +2526,8 @@ function findParagraphSplitPosition(
             low = mid + 1;
           }
         }
-        const pos = editor.view.posAtDOM(current, low);
+        const boundary = snapTextSplitIndex(text, low);
+        const pos = editor.view.posAtDOM(current, boundary);
         const contentStart = nodeStart + 1;
         const contentEnd = nodeStart + nodeSize - 1;
         if (pos > contentStart && pos < contentEnd) return pos;
@@ -2650,7 +2660,27 @@ function measurePage(
  * sayfa oluşmaz; bölünen paragrafın devamı `continuation` işaretiyle
  * işaretlenir ve hedef sayfadaki aynı paragraf parçasıyla birleştirilir.
  */
-function paginatePages(editor: import('@tiptap/react').Editor, margins: UdfEditorMargins): void {
+function tagPaginationTransaction(
+  tr: import('@tiptap/pm/state').Transaction,
+  sourceTransaction: import('@tiptap/pm/state').Transaction | null,
+): import('@tiptap/pm/state').Transaction {
+  if (sourceTransaction) {
+    // Kullanıcı işleminin transaction'ına "appendedTransaction" olarak bağlan:
+    // sayfalama adımları ayrı undo adımı oluşturmaz; Ctrl+Z kullanıcı
+    // değişikliğiyle birlikte sayfalamayı da geri alır, Ctrl+Y birlikte yeniler.
+    tr.setMeta('appendedTransaction', sourceTransaction);
+  } else {
+    // İçe aktarma/ilk yükleme gibi kullanıcı işlemi olmayan sayfalama.
+    tr.setMeta('addToHistory', false);
+  }
+  return tr;
+}
+
+function paginatePages(
+  editor: import('@tiptap/react').Editor,
+  margins: UdfEditorMargins,
+  sourceTransaction: import('@tiptap/pm/state').Transaction | null = null,
+): void {
   // Taşma + yukarı reflow birlikte birkaç tur sürebilir (paragrafı çek,
   // fazlasını böl, devamı sonraki sayfada birleştir…).
   for (let guard = 0; guard < 400; guard += 1) {
@@ -2694,7 +2724,10 @@ function paginatePages(editor: import('@tiptap/react').Editor, margins: UdfEdito
           limit - overflowMarginBottom,
         );
         if (splitPos !== null) {
-          const tr = editor.state.tr.split(splitPos, 1);
+          const tr = tagPaginationTransaction(
+            editor.state.tr.split(splitPos, 1),
+            sourceTransaction,
+          );
           // Bölünen paragrafın ikinci parçası "devam" işaretlenir; sonraki
           // düzenlemelerde aynı paragrafın parçaları birleştirilebilsin.
           const splitPage = tr.doc.child(index);
@@ -2740,7 +2773,7 @@ function paginatePages(editor: import('@tiptap/react').Editor, margins: UdfEdito
       if (movingNodes.length === 0) continue;
 
       const selectionFrom = editor.state.selection.from;
-      const tr = editor.state.tr;
+      const tr = tagPaginationTransaction(editor.state.tr, sourceTransaction);
       const nextIndex = index + 1;
       if (nextIndex < doc.childCount) {
         // Sonraki sayfa zaten varsa taşan blokları onun gövde başına (üstbilgi
@@ -2853,7 +2886,7 @@ function paginatePages(editor: import('@tiptap/react').Editor, margins: UdfEdito
         for (let i = 0; i < movedIndex; i += 1) moveFrom += next.pageNode.child(i).nodeSize;
         const moveTo = moveFrom + movedNode.nodeSize;
         const selectionFrom = editor.state.selection.from;
-        const tr = editor.state.tr;
+        const tr = tagPaginationTransaction(editor.state.tr, sourceTransaction);
         const nextBodyCount = next.endIndex - next.firstBody;
         const removeWholePage = nextBodyCount === 1 && doc.childCount > 1;
         if (removeWholePage) {
@@ -2901,7 +2934,11 @@ function paginatePages(editor: import('@tiptap/react').Editor, margins: UdfEdito
       const endIndex =
         page.lastChild?.type.name === 'documentFooter' ? page.childCount - 1 : page.childCount;
       if (endIndex <= firstBody) {
-        editor.view.dispatch(editor.state.tr.delete(pagePos, pagePos + page.nodeSize));
+        const tr = tagPaginationTransaction(
+          editor.state.tr.delete(pagePos, pagePos + page.nodeSize),
+          sourceTransaction,
+        );
+        editor.view.dispatch(tr);
         removed = true;
         break;
       }
@@ -2910,27 +2947,30 @@ function paginatePages(editor: import('@tiptap/react').Editor, margins: UdfEdito
     if (!removed) break;
   }
 
-  // Üstbilgi/altbilgi: ilk sayfada varsa eksik sayfalara kopyala.
-  const doc = editor.state.doc;
-  if (doc.childCount === 0) return;
-  const first = doc.child(0);
+  // Üstbilgi/altbilgi: ilk sayfada varsa eksik sayfalara kopyala. Her sayfada
+  // güncel doc yeniden okunur: önceki sayfaya eklenen üstbilgi/altbilgi
+  // sonraki sayfaların `pagePos` değerini kaydırır (bayat doc yanlış konum).
+  const firstDoc = editor.state.doc;
+  if (firstDoc.childCount === 0) return;
+  const first = firstDoc.child(0);
   const headerJSON =
     first.firstChild?.type.name === 'documentHeader' ? first.firstChild.toJSON() : null;
   const footerJSON =
     first.lastChild?.type.name === 'documentFooter' ? first.lastChild.toJSON() : null;
   if (!headerJSON && !footerJSON) return;
 
-  for (let index = 0; index < doc.childCount; index += 1) {
+  for (let index = 0; index < editor.state.doc.childCount; index += 1) {
+    const doc = editor.state.doc;
     const page = doc.child(index);
-    let tr = editor.state.tr;
+    const tr = tagPaginationTransaction(editor.state.tr, sourceTransaction);
     let pagePos = 0;
     for (let i = 0; i < index; i += 1) pagePos += doc.child(i).nodeSize;
     if (footerJSON && page.lastChild?.type.name !== 'documentFooter') {
-      tr = tr.insert(pagePos + page.nodeSize - 1, editor.schema.nodeFromJSON(footerJSON));
+      tr.insert(pagePos + page.nodeSize - 1, editor.schema.nodeFromJSON(footerJSON));
     }
     const current = tr.doc.child(index);
     if (headerJSON && current.firstChild?.type.name !== 'documentHeader') {
-      tr = tr.insert(pagePos + 1, editor.schema.nodeFromJSON(headerJSON));
+      tr.insert(pagePos + 1, editor.schema.nodeFromJSON(headerJSON));
     }
     if (tr.docChanged) editor.view.dispatch(tr);
   }

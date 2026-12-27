@@ -57,6 +57,61 @@ export interface PaginationChild {
   height: number;
 }
 
+const COMBINING_MARK = /\p{M}/u;
+const JOIN_CONTROL = /[\u200C\u200D\uFE0E\uFE0F\u{E0100}-\u{E01EF}]/u;
+
+function isHighSurrogate(code: number): boolean {
+  return code >= 0xd800 && code <= 0xdbff;
+}
+
+function isLowSurrogate(code: number): boolean {
+  return code >= 0xdc00 && code <= 0xdfff;
+}
+
+/** `index`'ten önceki Unicode kod noktasının başlangıç indeksi. */
+function prevCodePointStart(text: string, index: number): number {
+  if (index <= 0) return 0;
+  const low = text.charCodeAt(index - 1);
+  if (isLowSurrogate(low) && index >= 2 && isHighSurrogate(text.charCodeAt(index - 2))) {
+    return index - 2;
+  }
+  return index - 1;
+}
+
+/**
+ * Metin bölme indeksini grapheme sınırına indirger.
+ *
+ * `findParagraphSplitPosition` satır taşmasında ilk taşan karakterin önünden
+ * bölmek ister; ancak UTF-16 vekil çiftinin (emoji) ortasından, birleşik
+ * işaretten (combining mark) veya ZWJ emoji zincirinden bölmek metni bozar.
+ * Bu yardımcı, indeksi güvenli küme başına geri çeker.
+ */
+export function snapTextSplitIndex(text: string, index: number): number {
+  let i = Math.max(0, Math.min(text.length, index));
+  if (i <= 0 || i >= text.length) return i;
+  // Vekil çiftinin low surrogate'ının önünden bölme: çiftin başına dön.
+  if (isLowSurrogate(text.charCodeAt(i)) && isHighSurrogate(text.charCodeAt(i - 1))) {
+    i -= 1;
+  }
+  while (i > 0) {
+    const code = text.codePointAt(i);
+    if (code === undefined) break;
+    const ch = String.fromCodePoint(code);
+    if (COMBINING_MARK.test(ch) || JOIN_CONTROL.test(ch)) {
+      i = prevCodePointStart(text, i);
+      continue;
+    }
+    const prevStart = prevCodePointStart(text, i);
+    if (text.codePointAt(prevStart) === 0x200d) {
+      // ZWJ ile bağlı emoji zinciri bölünmez.
+      i = prevCodePointStart(text, prevStart);
+      continue;
+    }
+    break;
+  }
+  return i;
+}
+
 /** Sayfanın gövde altındaki boş alan ölçüsü (görsel px). */
 export interface PageFreeSpace {
   /** İlk gövde bloğunun indeksi (üstbilgi varsa 1). */
