@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+  continuationJoinOffset,
   findPaginationOverflow,
   findPaginationSplit,
+  isContinuationBlock,
   movedCursorPosition,
   paginationMoveStart,
+  type FlowBlockLike,
   type PaginationChild,
 } from './editor-pagination';
 
@@ -148,5 +151,40 @@ describe('movedCursorPosition', () => {
     // Altbilgi/taşınmayan kısımda başlayan konum:
     expect(movedCursorPosition(300, 200, 300, 900)).toBeNull();
     expect(movedCursorPosition(350, 200, 300, 900)).toBeNull();
+  });
+});
+
+describe('continuation (sayfa sonunda bölünen paragraf parçaları)', () => {
+  const node = (
+    name: string,
+    attrs: Record<string, unknown> = {},
+    nodeSize = 10,
+  ): FlowBlockLike => ({ type: { name }, attrs, nodeSize });
+
+  it('yalnız paragraph/heading ve continuation=true devam sayılır', () => {
+    expect(isContinuationBlock(node('paragraph', { continuation: true }))).toBe(true);
+    expect(isContinuationBlock(node('heading', { continuation: true }))).toBe(true);
+    expect(isContinuationBlock(node('paragraph', {}))).toBe(false);
+    expect(isContinuationBlock(node('table', { continuation: true }))).toBe(false);
+    expect(isContinuationBlock(null)).toBe(false);
+  });
+
+  it('taşınan son blok ve hedefin ilk gövde bloğu devamsa birleştirme uzaklığı verir', () => {
+    const moving = [
+      node('paragraph', { continuation: true }, 12),
+      node('paragraph', { continuation: true }, 18),
+    ];
+    expect(continuationJoinOffset(moving, node('paragraph', { continuation: true }))).toBe(30);
+  });
+
+  it('hedef blok devam değilse veya taşınan son blok devam değilse birleştirmez', () => {
+    const moving = [node('paragraph', { continuation: true }, 12)];
+    expect(continuationJoinOffset(moving, node('paragraph', {}))).toBeNull();
+    expect(continuationJoinOffset(moving, null)).toBeNull();
+    const normalLast = [node('paragraph', { continuation: true }, 12), node('paragraph', {}, 8)];
+    expect(
+      continuationJoinOffset(normalLast, node('paragraph', { continuation: true })),
+    ).toBeNull();
+    expect(continuationJoinOffset([], node('paragraph', { continuation: true }))).toBeNull();
   });
 });

@@ -104,6 +104,7 @@ import {
 import { EMPTY_DOCUMENT, findTemplate, templateToDocument } from './editor-templates';
 import { pagesToExportHtml } from './editor-pages';
 import {
+  continuationJoinOffset,
   findPaginationOverflow,
   movedCursorPosition,
   paginationMoveStart,
@@ -124,6 +125,7 @@ import {
 } from './editor-paragraph';
 import { EditorRuler, type RulerIndents } from './editor-ruler';
 import { columnResizingPluginKey } from '@tiptap/pm/tables';
+import { canJoin } from '@tiptap/pm/transform';
 import { useFitScale } from './use-fit-scale';
 import { DEFAULT_FONT_FAMILY, QUICK_FONT_FAMILIES, UYAP_FONT_FAMILIES } from './editor-fonts';
 import { MAIN_COLORS, paletteRows } from './editor-colors';
@@ -2521,6 +2523,12 @@ function findParagraphSplitPosition(
  * sayfaya taşınır. Taşan blok bir paragraf/başlık ise önce sığan satırlarda
  * bölünür (PDF akışıyla aynı davranış), yalnız sığmayan devam kısmı sonraki
  * sayfaya geçer. Üstbilgi/altbilgi ilk sayfadan diğerlerine kopyalanır.
+ *
+ * Taşma mevcut bir sonraki sayfa varsa onun gövde başına eklenir (yeni sayfa
+ * açılmaz); yalnız son sayfadan taşan içerik için yeni A4 sayfası açılır.
+ * Böylece üstten boşluk ekleme gibi tekrarlı düzenlemelerde satır başına yeni
+ * sayfa oluşmaz; bölünen paragrafın devamı `continuation` işaretiyle
+ * işaretlenir ve hedef sayfadaki aynı paragraf parçasıyla birleştirilir.
  */
 function paginatePages(editor: import('@tiptap/react').Editor, margins: UdfEditorMargins): void {
   // Satır bazlı bölme + blok taşıma aynı sınır için 2 tur kullanabilir.
@@ -2601,7 +2609,24 @@ function paginatePages(editor: import('@tiptap/react').Editor, margins: UdfEdito
           limit - overflowMarginBottom,
         );
         if (splitPos !== null) {
-          editor.view.dispatch(editor.state.tr.split(splitPos, 1));
+          const tr = editor.state.tr.split(splitPos, 1);
+          // Bölünen paragrafın ikinci parçası "devam" işaretlenir; sonraki
+          // düzenlemelerde aynı paragrafın parçaları birleştirilebilsin.
+          const splitPage = tr.doc.child(index);
+          if (splitIndex + 1 < splitPage.childCount) {
+            let remainderPos = pagePos + 1;
+            for (let i = 0; i <= splitIndex; i += 1) {
+              remainderPos += splitPage.child(i).nodeSize;
+            }
+            const remainder = splitPage.child(splitIndex + 1);
+            if (remainder.type.name === 'paragraph' || remainder.type.name === 'heading') {
+              tr.setNodeMarkup(remainderPos, undefined, {
+                ...remainder.attrs,
+                continuation: true,
+              });
+            }
+          }
+          editor.view.dispatch(tr);
           changed = true;
           break;
         }
@@ -2621,27 +2646,57 @@ function paginatePages(editor: import('@tiptap/react').Editor, margins: UdfEdito
         moveOffset += pageNode.child(i).nodeSize;
       }
       // Taşınan gövde blokları; altbilgi (varsa) kaynak sayfada son çocuk kalır.
-      const moving: unknown[] = [];
+      const movingNodes: import('@tiptap/pm/model').Node[] = [];
       let movedEnd = moveOffset;
       for (let i = moveStart; i < endIndex; i += 1) {
-        moving.push(pageNode.child(i).toJSON());
+        movingNodes.push(pageNode.child(i));
         movedEnd += pageNode.child(i).nodeSize;
       }
-      if (moving.length === 0) continue;
+      if (movingNodes.length === 0) continue;
 
-      const newPage = editor.schema.nodeFromJSON({ type: 'page', content: moving });
       const selectionFrom = editor.state.selection.from;
       const tr = editor.state.tr;
-      // Önce yeni sayfayı ekle, sonra taşınan blokları kaynaktan sil (altbilgi hariç).
-      tr.insert(pagePos + pageNode.nodeSize, newPage);
-      tr.delete(moveOffset, movedEnd);
+      const nextIndex = index + 1;
+      if (nextIndex < doc.childCount) {
+        // Sonraki sayfa zaten varsa taşan blokları onun gövde başına (üstbilgi
+        // varsa altına) ekle: her düzenlemede yeni sayfa açmak yerine akış
+        // mevcut sayfaları doldurur (satır satır sayfa çoğalmasını önler).
+        const nextPage = doc.child(nextIndex);
+        const nextPagePos = pagePos + pageNode.nodeSize;
+        const nextHeader =
+          nextPage.firstChild?.type.name === 'documentHeader' ? nextPage.firstChild : null;
+        const insertPos = nextPagePos + 1 + (nextHeader ? nextHeader.nodeSize : 0);
+        const firstBodyIndex = nextHeader ? 1 : 0;
+        const nextFirstBody =
+          firstBodyIndex < nextPage.childCount ? nextPage.child(firstBodyIndex) : null;
+        const joinOffset = continuationJoinOffset(movingNodes, nextFirstBody);
+        tr.insert(insertPos, movingNodes);
+        tr.delete(moveOffset, movedEnd);
+        if (joinOffset !== null) {
+          // Paragrafın iki parçası da "devam" ise birleştir (tek paragrafa dön).
+          const boundary = insertPos - (movedEnd - moveOffset) + joinOffset;
+          if (canJoin(tr.doc, boundary)) tr.join(boundary);
+        }
+      } else {
+        const newPage = editor.schema.nodeFromJSON({
+          type: 'page',
+          content: movingNodes.map((node) => node.toJSON()),
+        });
+        // Yeni sayfayı ekle, sonra taşınan blokları kaynaktan sil (altbilgi hariç).
+        tr.insert(pagePos + pageNode.nodeSize, newPage);
+        tr.delete(moveOffset, movedEnd);
+      }
       editor.view.dispatch(tr);
-      // İmleç taşınan bloktaysa yeni sayfada aynı göreli konuma gider
+      // İmleç taşınan bloktaysa hedef sayfada aynı göreli konuma gider
       // (eski davranış: sayfa sonuna, tabloda son hücreye atlıyordu).
       const target = pageAtIndex(editor.state.doc, index + 1);
-      const mapped = target
-        ? movedCursorPosition(selectionFrom, moveOffset, movedEnd, target.pos + 1)
-        : null;
+      let mapped: number | null = null;
+      if (target) {
+        const targetHeader =
+          target.node.firstChild?.type.name === 'documentHeader' ? target.node.firstChild : null;
+        const contentStart = target.pos + 1 + (targetHeader ? targetHeader.nodeSize : 0);
+        mapped = movedCursorPosition(selectionFrom, moveOffset, movedEnd, contentStart);
+      }
       if (mapped !== null && mapped >= 0 && mapped <= editor.state.doc.content.size) {
         editor.commands.setTextSelection(mapped);
         editor.commands.focus();

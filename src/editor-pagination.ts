@@ -5,6 +5,47 @@
  * kuralları sınanır.
  */
 
+/** Sayfa akışında bölünen paragraf/başlığı tanımak için asgari düğüm biçimi. */
+export interface FlowBlockLike {
+  type?: { name?: string } | null;
+  attrs?: Record<string, unknown> | null;
+  nodeSize?: number;
+}
+
+/**
+ * Sayfa sonunda bölünmüş bir paragrafın **devamı** mı?
+ *
+ * `paginatePages` bölünen paragrafın ikinci parçasına `continuation: true`
+ * işareti koyar (dışa aktarılmaz). Bu işaret, taşma başka bir sayfaya
+ * aktarılırken aynı paragrafın parçalarının yeniden birleştirilmesini sağlar
+ * (aksi hâlde her satır ayrı paragraf/sayfa olur).
+ */
+export function isContinuationBlock(node: FlowBlockLike | null | undefined): boolean {
+  if (!node || !node.type || !node.attrs) return false;
+  const name = node.type.name;
+  return (name === 'paragraph' || name === 'heading') && node.attrs.continuation === true;
+}
+
+/**
+ * Taşınan bloklar ile sonraki sayfanın ilk gövde bloğu birleştirilmeli mi?
+ *
+ * Yalnız taşınan son blok ve hedefin ilk gövde bloğu ikisi de bölünmüş
+ * paragraf devamıysa birleştirme yapılır; dönen değer taşınan blokların
+ * toplam `nodeSize`'ıdır (birleştirme sınırının taşınan başlangıca göre
+ * uzaklığı).
+ */
+export function continuationJoinOffset(
+  moving: readonly FlowBlockLike[],
+  nextFirstBody: FlowBlockLike | null | undefined,
+): number | null {
+  if (moving.length === 0) return null;
+  const lastMoved = moving[moving.length - 1];
+  if (!isContinuationBlock(lastMoved) || !isContinuationBlock(nextFirstBody)) return null;
+  let size = 0;
+  for (const node of moving) size += node.nodeSize ?? 0;
+  return size;
+}
+
 /** Sayfadaki bir çocuk bloğun ölçümü (sayfa içi sıralı). */
 export interface PaginationChild {
   /** Düğüm türü adı (`documentHeader`, `documentFooter`, `paragraph`, `table`…). */

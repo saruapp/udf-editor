@@ -1,3 +1,9 @@
+## 0.7.7 (2026-12-27)
+
+- Sayfalama taşan içeriği mevcut sonraki sayfanın gövde başına (üstbilgi varsa altına) aktarır; yalnız son sayfadan taşan için yeni sayfa açar. Önceden her düzenlemede taşan blok için yeni sayfa açılıyordu; üstten boşluk eklenince metin satır satır ayrı sayfalara bölünüyordu.
+- Sayfa sonunda bölünen paragrafın devamı `continuation` işaretiyle taşınır ve hedef sayfadaki aynı paragraf parçasıyla birleştirilir (her satır ayrı paragraf/sayfa olmaz; imleç eşlemesi üstbilgi yüksekliğini hesaba katar).
+- `js-udf-tools ^0.12.14` bağımlılığı.
+
 ## 0.7.5 (2026-12-27)
 
 - Editörde resim boyutlandırma: `@tiptap/extension-image` `resize` etkin (köşe tutamaçları, oran korunur, min 20px). Değişen `width`/`height` dışa aktarımda px→pt UDF'e yazılır.

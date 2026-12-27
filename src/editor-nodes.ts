@@ -30,6 +30,21 @@ const templateAttributes = {
   },
 };
 
+/**
+ * Sayfa sonunda bölünen paragrafın devamı işareti.
+ *
+ * Yalnız editör içi sayfalama (`paginatePages`) kullanır; dışa aktarımda
+ * (`getHTML`) yazılmaz, böylece UDF/PDF/DOCX çıktısı etkilenmez.
+ */
+const flowAttributes = {
+  continuation: {
+    default: null as boolean | null,
+    parseHTML: (element: HTMLElement) =>
+      element.getAttribute('data-continuation') === 'true' ? true : null,
+    renderHTML: () => ({}),
+  },
+};
+
 /** Paragraf ölçü öznitelikleri (satır aralığı, aralıklar, girintiler). */
 const measureAttributes = {
   lineHeight: {
@@ -103,6 +118,7 @@ export const TemplateParagraph = Paragraph.extend({
       ...this.parent?.(),
       ...templateAttributes,
       ...measureAttributes,
+      ...flowAttributes,
     };
   },
   renderHTML({ node, HTMLAttributes }) {
@@ -116,6 +132,7 @@ export const TemplateHeading = Heading.extend({
       ...this.parent?.(),
       ...templateAttributes,
       ...measureAttributes,
+      ...flowAttributes,
     };
   },
   renderHTML({ node, HTMLAttributes }) {
