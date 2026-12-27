@@ -5,7 +5,6 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   DocumentFooter,
   DocumentHeader,
-  DocumentImage,
   EditorDocument,
   Page,
   TemplateParagraph,
@@ -14,6 +13,7 @@ import {
   TemplateTableHeader,
   TemplateTableRow,
 } from './editor-nodes';
+import { DocumentImage } from './editor-image';
 import { pagesToExportHtml } from './editor-pages';
 import { separateBareImages, templateToDocument } from './editor-templates';
 import { exportUdfBytes } from './udf-export';

@@ -8,6 +8,7 @@ import {
   type CSSProperties,
 } from 'react';
 import { EditorContent, useEditor, useEditorState } from '@tiptap/react';
+import { NodeSelection } from '@tiptap/pm/state';
 import StarterKit from '@tiptap/starter-kit';
 import TextAlign from '@tiptap/extension-text-align';
 import { Color, FontFamily, FontSize, TextStyle } from '@tiptap/extension-text-style';
@@ -94,7 +95,6 @@ import {
 import {
   DocumentFooter,
   DocumentHeader,
-  DocumentImage,
   EditorDocument,
   Page,
   TemplateHeading,
@@ -121,6 +121,9 @@ import {
   wholeBlockFits,
   type PaginationChild,
 } from './editor-pagination';
+import { ImageSizeBox } from './ImageSizeBox';
+import { DecorationSync } from './editor-decorations';
+import { DocumentImage } from './editor-image';
 import { RibbonGroup } from './RibbonGroup';
 import { DropdownMenu, MenuItem } from './DropdownMenu';
 import { FontPicker } from './FontPicker';
@@ -562,6 +565,7 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(function 
       TemplateTableCell,
       TemplateTableHeader,
       DocumentImage,
+      DecorationSync,
       DocumentHeader,
       DocumentFooter,
       UdfTab,
@@ -2163,6 +2167,7 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(function 
                 <EditorContent editor={editor} />
               </div>
             </div>
+            {editor && <ImageSizeBox editor={editor} scale={fit.scale} />}
           </div>
         </div>
       </div>
@@ -2711,6 +2716,26 @@ function tagPaginationTransaction(
   return tr;
 }
 
+function isImageSelected(editor: import('@tiptap/react').Editor): boolean {
+  const { selection } = editor.state;
+  return selection instanceof NodeSelection && selection.node.type.name === 'image';
+}
+
+/** Seçim başka sayfaya taşınan bloktaysa yeni yerinde sürer; seçili resim seçili kalır. */
+function restoreMovedSelection(
+  editor: import('@tiptap/react').Editor,
+  position: number | null,
+  imageSelected: boolean,
+): void {
+  if (position === null || position < 0 || position > editor.state.doc.content.size) return;
+  if (imageSelected && editor.state.doc.nodeAt(position)?.type.name === 'image') {
+    editor.commands.setNodeSelection(position);
+  } else {
+    editor.commands.setTextSelection(position);
+  }
+  editor.commands.focus();
+}
+
 function paginatePages(
   editor: import('@tiptap/react').Editor,
   margins: UdfEditorMargins,
@@ -2808,6 +2833,7 @@ function paginatePages(
       if (movingNodes.length === 0) continue;
 
       const selectionFrom = editor.state.selection.from;
+      const imageSelected = isImageSelected(editor);
       const tr = tagPaginationTransaction(editor.state.tr, sourceTransaction);
       const nextIndex = index + 1;
       if (nextIndex < doc.childCount) {
@@ -2850,10 +2876,7 @@ function paginatePages(
         const contentStart = target.pos + 1 + (targetHeader ? targetHeader.nodeSize : 0);
         mapped = movedCursorPosition(selectionFrom, moveOffset, movedEnd, contentStart);
       }
-      if (mapped !== null && mapped >= 0 && mapped <= editor.state.doc.content.size) {
-        editor.commands.setTextSelection(mapped);
-        editor.commands.focus();
-      }
+      restoreMovedSelection(editor, mapped, imageSelected);
       changed = true;
     }
 
@@ -2921,6 +2944,7 @@ function paginatePages(
         for (let i = 0; i < movedIndex; i += 1) moveFrom += next.pageNode.child(i).nodeSize;
         const moveTo = moveFrom + movedNode.nodeSize;
         const selectionFrom = editor.state.selection.from;
+        const imageSelected = isImageSelected(editor);
         const tr = tagPaginationTransaction(editor.state.tr, sourceTransaction);
         const nextBodyCount = next.endIndex - next.firstBody;
         const removeWholePage = nextBodyCount === 1 && doc.childCount > 1;
@@ -2946,10 +2970,7 @@ function paginatePages(
             joined ? insertPos - 2 : insertPos,
           );
         }
-        if (mapped !== null && mapped >= 0 && mapped <= editor.state.doc.content.size) {
-          editor.commands.setTextSelection(mapped);
-          editor.commands.focus();
-        }
+        restoreMovedSelection(editor, mapped, imageSelected);
         changed = true;
       }
     }

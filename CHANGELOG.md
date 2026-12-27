@@ -1,3 +1,11 @@
+## 0.7.12 (2026-12-27)
+
+- Resim boyutlandırma: seçili resmin dört köşesinden çekilir, oranı korunur. Resim satırın, tablo hücresinin ve sayfanın yazı alanını aşamaz. Dar ekranda köşe imlecin altında kalır, dokunmatikte de çalışır, çekerken Esc vazgeçer.
+- Seçili resmin altındaki kutuya genişlik ya da yükseklik cm olarak yazılır; "Asıl boyut" resmi kendi boyutuna döndürür.
+- Geri alma ve yineleme ekrandaki resmi de belgedeki boyutla birlikte değiştirir; her boyutlandırma ayrı bir adımdır.
+- Çok sayfalı belgede üst/alt bilgi bir sayfada değişince aynı olan bütün sayfalarda değişir. Önceden öbür sayfalarda eskisi kalıyor, UDF'ye birden çok üst bilgi yazılıyordu.
+- `js-udf-tools ^0.12.17` (çizgisiz tablo).
+
 ## 0.7.11 (2026-12-27)
 
 - Resim artık satır içidir: yan yana resimler yan yana, yazının içindeki resim yazının içinde kalır; ortalı ve sağa yaslı resim hizasını korur. Taranmış sayfalar yine ayrı paragraflardır.
