@@ -180,6 +180,19 @@ export const Page = Node.create({
   content: 'block+',
   defining: true,
   isolating: true,
+  addAttributes() {
+    return {
+      // "Yeni sayfa" ile elle oluşturulan sayfa sınırı: sayfalama yukarı
+      // reflow'da bu sınırı kaldırmaz (Word'deki manuel sayfa sonu gibi).
+      // Dışa aktarımda (`getHTML`) yazılmaz.
+      manualBreak: {
+        default: null as boolean | null,
+        parseHTML: (element: HTMLElement) =>
+          element.getAttribute('data-manual-break') === 'true' ? true : null,
+        renderHTML: () => ({}),
+      },
+    };
+  },
   parseHTML: () => [{ tag: 'section[data-page]' }],
   renderHTML: ({ HTMLAttributes }) => [
     'section',

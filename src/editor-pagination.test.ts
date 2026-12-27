@@ -1,11 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import {
+  canJoinContinuationUp,
+  canPullParagraphUp,
   continuationJoinOffset,
+  findPageFreeSpace,
   findPaginationOverflow,
   findPaginationSplit,
   isContinuationBlock,
   movedCursorPosition,
   paginationMoveStart,
+  paragraphPullThreshold,
+  shouldJoinPulledBlock,
+  wholeBlockFits,
   type FlowBlockLike,
   type PaginationChild,
 } from './editor-pagination';
@@ -186,5 +192,80 @@ describe('continuation (sayfa sonunda bölünen paragraf parçaları)', () => {
       continuationJoinOffset(normalLast, node('paragraph', { continuation: true })),
     ).toBeNull();
     expect(continuationJoinOffset([], node('paragraph', { continuation: true }))).toBeNull();
+  });
+});
+
+describe('findPageFreeSpace (yukarı reflow boş alanı)', () => {
+  it('son gövde bloğunun alt margin dahil altından sınıra kalan boşluğu verir', () => {
+    const children = [
+      block('documentHeader', 0, 40),
+      block('paragraph', 50, 100),
+      block('paragraph', 150, 200),
+      block('documentFooter', 610, 60),
+    ];
+    // contentBottom 600 - footer 60 = 540; son gövde altı 350 → 190.
+    expect(findPageFreeSpace(children, 50, 600)).toEqual({
+      firstBody: 1,
+      lastBodyIndex: 2,
+      footerIndex: 3,
+      limit: 540,
+      free: 190,
+    });
+  });
+
+  it('taşmada negatif boşluk döner', () => {
+    const children = [block('paragraph', 0, 700)];
+    expect(findPageFreeSpace(children, 0, 600).free).toBe(-100);
+  });
+
+  it('gövde yoksa üstbilgi altından (üstbilgi yoksa içerik üstünden) boşluk hesaplar', () => {
+    const onlyHeader = [block('documentHeader', 0, 40), block('documentFooter', 610, 60)];
+    expect(findPageFreeSpace(onlyHeader, 0, 600).free).toBe(500);
+    expect(findPageFreeSpace([], 10, 600).free).toBe(590);
+  });
+});
+
+describe('yukarı çekme eşikleri', () => {
+  it('çok satırlı paragrafta ilk satır + margin yeterli olur (tam blok gerekmez)', () => {
+    // 3 satırlık paragraf: blok 90px, ilk satır 30px, margin 0 → eşik 30.
+    expect(paragraphPullThreshold(90, 30, 0, 0)).toBe(30);
+    expect(canPullParagraphUp(30, 90, 30, 0, 0)).toBe(true);
+    expect(canPullParagraphUp(20, 90, 30, 0, 0)).toBe(false);
+  });
+
+  it('tek satırlı paragrafta tüm satır (+ margin) sığmalı (salınım olmaz)', () => {
+    // Blok yüksekliği = ilk satır (30), margin'ler 5+5 → eşik 40.
+    expect(canPullParagraphUp(30, 30, 30, 5, 5)).toBe(false);
+    expect(canPullParagraphUp(40, 30, 30, 5, 5)).toBe(true);
+  });
+
+  it('geçersiz ölçülerde eşik yoktur', () => {
+    expect(paragraphPullThreshold(0, 30, 0, 0)).toBeNull();
+    expect(paragraphPullThreshold(30, 0, 0, 0)).toBeNull();
+    expect(canPullParagraphUp(100, 30, 0, 0, 0)).toBe(false);
+  });
+
+  it('devam paragrafı birleştirmesi boşluk satır yüksekliğine yetince yapılır', () => {
+    expect(canJoinContinuationUp(16, 16)).toBe(true);
+    expect(canJoinContinuationUp(14, 16)).toBe(false);
+    expect(canJoinContinuationUp(100, 0)).toBe(false);
+  });
+
+  it('devam bloğu yalnız aynı tür paragraf/başlıkla birleştirilir', () => {
+    const p = (attrs: Record<string, unknown> = {}) =>
+      ({ type: { name: 'paragraph' }, attrs }) as FlowBlockLike;
+    const h = (attrs: Record<string, unknown> = {}) =>
+      ({ type: { name: 'heading' }, attrs }) as FlowBlockLike;
+    expect(shouldJoinPulledBlock(p({ continuation: true }), p())).toBe(true);
+    expect(shouldJoinPulledBlock(h({ continuation: true }), h())).toBe(true);
+    expect(shouldJoinPulledBlock(p({ continuation: true }), h())).toBe(false);
+    expect(shouldJoinPulledBlock(p(), p())).toBe(false);
+    expect(shouldJoinPulledBlock(p({ continuation: true }), null)).toBe(false);
+  });
+
+  it('blok (tablo/resim/liste) yalnızca tamamen sığıyorsa çekilir', () => {
+    expect(wholeBlockFits(100, 100)).toBe(true);
+    expect(wholeBlockFits(98, 100)).toBe(false);
+    expect(wholeBlockFits(100, 0)).toBe(false);
   });
 });

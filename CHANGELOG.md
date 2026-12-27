@@ -1,3 +1,9 @@
+## 0.7.8 (2026-12-27)
+
+- Sayfalama artık **çift yönlü**: üstteki boşluklar silinince sayfa sonunda taşan satırlar/bloklar önceki sayfanın boş alanına geri akar (Word/UYAP davranışı). Boşalan sayfa otomatik kapanır; manuel "Yeni sayfa" sınırları (`manualBreak`) korunur.
+- Paragraf devamı önceki sayfanın son paragrafına birleştirilir; fazla satırlar taşma pass'inde yeniden bölünür (satır satır geri akış). Tablo/resim/liste gibi bölünemeyen bloklar yalnız tamamen sığarsa yukarı çekilir.
+- Gövdesi kalmayan (yalnız üstbilgi/altbilgi) sayfalar temizlenir.
+
 ## 0.7.7 (2026-12-27)
 
 - Sayfalama taşan içeriği mevcut sonraki sayfanın gövde başına (üstbilgi varsa altına) aktarır; yalnız son sayfadan taşan için yeni sayfa açar. Önceden her düzenlemede taşan blok için yeni sayfa açılıyordu; üstten boşluk eklenince metin satır satır ayrı sayfalara bölünüyordu.

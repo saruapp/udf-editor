@@ -104,10 +104,16 @@ import {
 import { EMPTY_DOCUMENT, findTemplate, templateToDocument } from './editor-templates';
 import { pagesToExportHtml } from './editor-pages';
 import {
+  canJoinContinuationUp,
+  canPullParagraphUp,
   continuationJoinOffset,
+  findPageFreeSpace,
   findPaginationOverflow,
   movedCursorPosition,
   paginationMoveStart,
+  shouldJoinPulledBlock,
+  wholeBlockFits,
+  type PaginationChild,
 } from './editor-pagination';
 import { RibbonGroup } from './RibbonGroup';
 import { DropdownMenu, MenuItem } from './DropdownMenu';
@@ -1092,6 +1098,7 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(function 
       // düğüme yapıştırıp üstbilgiyi yanlış sayfaya taşıyabiliyor.
       const pageNode = editor.schema.nodeFromJSON({
         type: 'page',
+        attrs: { manualBreak: true },
         content: [
           ...(headerJSON ? [headerJSON] : []),
           { type: 'paragraph' },
@@ -1114,10 +1121,16 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(function 
     const { state: current, view } = editor;
     const splitAt = current.selection.from;
     let tr = current.tr.split(splitAt, 2);
-    if (!pageAtIndex(tr.doc, pageIndex + 1)) {
+    const splitNext = pageAtIndex(tr.doc, pageIndex + 1);
+    if (!splitNext) {
       view.dispatch(tr);
       return;
     }
+    // Elle bölünen yeni sayfa: yukarı reflow bu sınırı kaldırmasın.
+    tr = tr.setNodeMarkup(splitNext.pos, undefined, {
+      ...splitNext.node.attrs,
+      manualBreak: true,
+    });
 
     // Bölme sonrası her iki sayfada da üstbilgi/altbilgi bulunmalı. Bölme
     // altbilgiyi yeni sayfaya taşıdığı için kaynak sayfaya geri eklenir;
@@ -2517,6 +2530,113 @@ function findParagraphSplitPosition(
 }
 
 /**
+ * Paragraf/başlığın ilk satır yüksekliği (görsel px).
+ *
+ * CSS `line-height` (yoksa `font-size × 1.2`) ile ilk metin satırının
+ * ölçülen kutunun büyüğü; boş paragrafta stil değeri kullanılır.
+ */
+function measureFirstLineHeight(element: HTMLElement, scale: number): number {
+  const style = getComputedStyle(element);
+  const fontSize = parseFloat(style.fontSize) || 0;
+  const cssLineHeight = parseFloat(style.lineHeight);
+  const pitch =
+    (Number.isFinite(cssLineHeight) && cssLineHeight > 0 ? cssLineHeight : fontSize * 1.2) * scale;
+  const range = document.createRange();
+  const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+  let current = walker.nextNode() as Text | null;
+  let measured = 0;
+  while (current) {
+    if (current.data.length > 0) {
+      range.setStart(current, 0);
+      range.setEnd(current, 1);
+      measured = range.getBoundingClientRect().height;
+      break;
+    }
+    current = walker.nextNode() as Text | null;
+  }
+  const height = Math.max(pitch, measured);
+  if (height > 0) return height;
+  const rectHeight = element.getBoundingClientRect().height;
+  return rectHeight > 0 ? rectHeight : 16;
+}
+
+interface PageMeasurement {
+  pageNode: import('@tiptap/pm/model').Node;
+  pagePos: number;
+  scale: number;
+  contentTop: number;
+  contentBottom: number;
+  children: HTMLElement[];
+  metrics: PaginationChild[];
+  /** Üstbilgi/altbilgi hariç ilk gövde bloğu indeksi. */
+  firstBody: number;
+  /** Gövdenin bittiği (altbilgi veya çocuk sayısı) sınır. */
+  endIndex: number;
+}
+
+/** Bir sayfanın görünür gövde ölçümünü (DOM + düğüm türleri) çıkarır. */
+function measurePage(
+  doc: import('@tiptap/pm/model').Node,
+  pageElements: HTMLElement[],
+  index: number,
+): PageMeasurement | null {
+  const element = pageElements[index];
+  if (!element || index >= doc.childCount) return null;
+  const pageNode = doc.child(index);
+  const style = getComputedStyle(element);
+  // Responsive ölçek: `getBoundingClientRect` görsel (ölçekli) px döner;
+  // padding/border/min-height layout px olduğu için ölçekle normalize edilir.
+  const pageRect = element.getBoundingClientRect();
+  const scale = element.offsetWidth > 0 ? pageRect.width / element.offsetWidth : 1;
+  const paddingTop = parseFloat(style.paddingTop) || 0;
+  const paddingBottom = parseFloat(style.paddingBottom) || 0;
+  const borderTop = parseFloat(style.borderTopWidth) || 0;
+  const borderBottom = parseFloat(style.borderBottomWidth) || 0;
+  const minHeight = parseFloat(style.minHeight) || 0;
+  // Gerçek içerik kutusu: border/padding ve box-sizing hesaba katılır.
+  // (Eski hesap 1px border + mm yuvarlaması kadar erken/geç bölüyordu.)
+  const contentHeight =
+    style.boxSizing === 'border-box'
+      ? Math.max(0, minHeight - paddingTop - paddingBottom - borderTop - borderBottom)
+      : minHeight;
+  const contentTop = pageRect.top + (borderTop + paddingTop) * scale;
+  const contentBottom = contentTop + contentHeight * scale;
+  const children = Array.from(element.children) as HTMLElement[];
+  // Çocuk düğüm türleri (documentHeader/documentFooter/gövde) DOM sırasıyla eşleşir.
+  const metrics: PaginationChild[] = children.map((child, childIndex) => {
+    const rect = child.getBoundingClientRect();
+    // Flex sütununda alt margin de yer kaplar; ölçüme dahil edilmezse
+    // sayfa A4 yüksekliğini birkaç px aşar veya geç taşar.
+    const childStyle = getComputedStyle(child);
+    const marginBottom = (parseFloat(childStyle.marginBottom) || 0) * scale;
+    return {
+      type: childIndex < pageNode.childCount ? pageNode.child(childIndex).type.name : '',
+      top: rect.top,
+      bottom: rect.bottom + marginBottom,
+      height: rect.height + marginBottom,
+    };
+  });
+  let pagePos = 0;
+  for (let i = 0; i < index; i += 1) pagePos += doc.child(i).nodeSize;
+  const firstBody = metrics.length > 0 && metrics[0].type === 'documentHeader' ? 1 : 0;
+  const endIndex =
+    metrics.length > 0 && metrics[metrics.length - 1].type === 'documentFooter'
+      ? metrics.length - 1
+      : metrics.length;
+  return {
+    pageNode,
+    pagePos,
+    scale,
+    contentTop,
+    contentBottom,
+    children,
+    metrics,
+    firstBody,
+    endIndex,
+  };
+}
+
+/**
  * Uzun şablon içeriğini A4 sayfalara böler.
  *
  * Her sayfanın görünür içerik yüksekliği ölçülür; taşan bloklar bir sonraki
@@ -2531,60 +2651,25 @@ function findParagraphSplitPosition(
  * işaretlenir ve hedef sayfadaki aynı paragraf parçasıyla birleştirilir.
  */
 function paginatePages(editor: import('@tiptap/react').Editor, margins: UdfEditorMargins): void {
-  // Satır bazlı bölme + blok taşıma aynı sınır için 2 tur kullanabilir.
-  for (let guard = 0; guard < 200; guard += 1) {
+  // Taşma + yukarı reflow birlikte birkaç tur sürebilir (paragrafı çek,
+  // fazlasını böl, devamı sonraki sayfada birleştir…).
+  for (let guard = 0; guard < 400; guard += 1) {
     const doc = editor.state.doc;
     const pageElements = Array.from(
       editor.view.dom.querySelectorAll('.uyap-page'),
     ) as HTMLElement[];
     let changed = false;
 
+    // 1) Aşağı akış: taşan blokları/satırları sonraki sayfaya taşı.
     for (let index = 0; index < doc.childCount && !changed; index += 1) {
-      const pageNode = doc.child(index);
-      const element = pageElements[index];
-      if (!element) continue;
-      const style = getComputedStyle(element);
-      // Responsive ölçek: `getBoundingClientRect` görsel (ölçekli) px döner;
-      // padding/border/min-height layout px olduğu için ölçekle normalize edilir.
-      const pageRect = element.getBoundingClientRect();
-      const scale = element.offsetWidth > 0 ? pageRect.width / element.offsetWidth : 1;
-      const paddingTop = parseFloat(style.paddingTop) || 0;
-      const paddingBottom = parseFloat(style.paddingBottom) || 0;
-      const borderTop = parseFloat(style.borderTopWidth) || 0;
-      const borderBottom = parseFloat(style.borderBottomWidth) || 0;
-      const minHeight = parseFloat(style.minHeight) || 0;
-      // Gerçek içerik kutusu: border/padding ve box-sizing hesaba katılır.
-      // (Eski hesap 1px border + mm yuvarlaması kadar erken/geç bölüyordu.)
-      const contentHeight =
-        style.boxSizing === 'border-box'
-          ? Math.max(0, minHeight - paddingTop - paddingBottom - borderTop - borderBottom)
-          : minHeight;
-      const contentTop = pageRect.top + (borderTop + paddingTop) * scale;
-      const contentBottom = contentTop + contentHeight * scale;
-      const children = Array.from(element.children) as HTMLElement[];
-      // Çocuk düğüm türleri (documentHeader/documentFooter/gövde) DOM sırasıyla eşleşir.
-      const overflow = findPaginationOverflow(
-        children.map((child, childIndex) => {
-          const rect = child.getBoundingClientRect();
-          // Flex sütununda alt margin de yer kaplar; ölçüme dahil edilmezse
-          // sayfa A4 yüksekliğini birkaç px aşar veya geç taşar.
-          const childStyle = getComputedStyle(child);
-          const marginBottom = (parseFloat(childStyle.marginBottom) || 0) * scale;
-          return {
-            type: childIndex < pageNode.childCount ? pageNode.child(childIndex).type.name : '',
-            top: rect.top,
-            bottom: rect.bottom + marginBottom,
-            height: rect.height + marginBottom,
-          };
-        }),
-        contentBottom,
-      );
+      const measured = measurePage(doc, pageElements, index);
+      if (!measured) continue;
+      const { pageNode, pagePos, scale, contentBottom, children, metrics } = measured;
+      const overflow = findPaginationOverflow(metrics, contentBottom);
       if (!overflow) continue;
       const { overflowIndex: splitIndex, firstBody, endIndex, limit } = overflow;
       if (splitIndex >= pageNode.childCount) continue;
 
-      let pagePos = 0;
-      for (let i = 0; i < index; i += 1) pagePos += doc.child(i).nodeSize;
       let childOffset = pagePos + 1;
       for (let i = 0; i < splitIndex; i += 1) {
         childOffset += pageNode.child(i).nodeSize;
@@ -2704,7 +2789,125 @@ function paginatePages(editor: import('@tiptap/react').Editor, margins: UdfEdito
       changed = true;
     }
 
+    // 2) Yukarı akış (reflow-up): önceki sayfada boşluk varsa sonraki sayfanın
+    //    ilk gövde bloğunu/satırlarını yukarı çek. Fazlası bir sonraki turda
+    //    taşma pass'i tarafından satır bazlı yeniden bölünür.
+    if (!changed) {
+      for (let index = 0; index + 1 < doc.childCount && !changed; index += 1) {
+        const current = measurePage(doc, pageElements, index);
+        const next = measurePage(doc, pageElements, index + 1);
+        if (!current || !next) continue;
+        // Elle eklenen sayfa sınırı ("Yeni sayfa") yukarı reflow ile kaldırılmaz.
+        if (next.pageNode.attrs.manualBreak === true) continue;
+        if (next.firstBody >= next.endIndex) continue; // sonraki sayfada gövde yok
+        const space = findPageFreeSpace(
+          current.metrics,
+          current.contentTop,
+          current.contentBottom,
+        );
+        if (space.free <= 0) continue;
+
+        const movedIndex = next.firstBody;
+        const movedNode = next.pageNode.child(movedIndex);
+        const movedElement = next.children[movedIndex];
+        if (!movedElement) continue;
+        const movedType = movedNode.type.name;
+        const isTextBlock = movedType === 'paragraph' || movedType === 'heading';
+        const movedStyle = getComputedStyle(movedElement);
+        const marginTop = (parseFloat(movedStyle.marginTop) || 0) * next.scale;
+        const marginBottom = (parseFloat(movedStyle.marginBottom) || 0) * next.scale;
+        const rect = movedElement.getBoundingClientRect();
+        const lastBodyNode =
+          space.lastBodyIndex !== null ? current.pageNode.child(space.lastBodyIndex) : null;
+        const joinContinuation = isTextBlock && shouldJoinPulledBlock(movedNode, lastBodyNode);
+        let canPull: boolean;
+        if (joinContinuation) {
+          const lineHeight = measureFirstLineHeight(movedElement, next.scale);
+          canPull = canJoinContinuationUp(space.free, lineHeight);
+        } else if (isTextBlock) {
+          const lineHeight = measureFirstLineHeight(movedElement, next.scale);
+          canPull = canPullParagraphUp(
+            space.free,
+            rect.height,
+            lineHeight,
+            marginTop,
+            marginBottom,
+          );
+        } else {
+          canPull = wholeBlockFits(space.free, rect.height + marginTop + marginBottom);
+        }
+        if (!canPull) continue;
+
+        // Hedef: mevcut sayfanın gövde sonu (altbilgi öncesi).
+        const currentFooter =
+          current.pageNode.lastChild?.type.name === 'documentFooter'
+            ? current.pageNode.lastChild
+            : null;
+        const insertPos =
+          current.pagePos +
+          current.pageNode.nodeSize -
+          1 -
+          (currentFooter ? currentFooter.nodeSize : 0);
+        // Kaynak: sonraki sayfanın ilk gövde bloğu.
+        let moveFrom = next.pagePos + 1;
+        for (let i = 0; i < movedIndex; i += 1) moveFrom += next.pageNode.child(i).nodeSize;
+        const moveTo = moveFrom + movedNode.nodeSize;
+        const selectionFrom = editor.state.selection.from;
+        const tr = editor.state.tr;
+        const nextBodyCount = next.endIndex - next.firstBody;
+        const removeWholePage = nextBodyCount === 1 && doc.childCount > 1;
+        if (removeWholePage) {
+          // Son gövde bloğu alınan sayfa boş kalmasın: sayfa düğümünü kaldır.
+          tr.delete(next.pagePos, next.pagePos + next.pageNode.nodeSize);
+        } else {
+          tr.delete(moveFrom, moveTo);
+        }
+        tr.insert(insertPos, movedNode);
+        let joined = false;
+        if (joinContinuation && canJoin(tr.doc, insertPos)) {
+          tr.join(insertPos);
+          joined = true;
+        }
+        editor.view.dispatch(tr);
+        let mapped: number | null = null;
+        if (selectionFrom >= moveFrom && selectionFrom < moveTo) {
+          mapped = movedCursorPosition(
+            selectionFrom,
+            moveFrom,
+            moveTo,
+            joined ? insertPos - 2 : insertPos,
+          );
+        }
+        if (mapped !== null && mapped >= 0 && mapped <= editor.state.doc.content.size) {
+          editor.commands.setTextSelection(mapped);
+          editor.commands.focus();
+        }
+        changed = true;
+      }
+    }
+
     if (!changed) break;
+  }
+
+  // Gövdesi olmayan (yalnız üstbilgi/altbilgi kalmış) sayfaları temizle.
+  for (let cleanup = 0; cleanup < 100; cleanup += 1) {
+    const doc = editor.state.doc;
+    if (doc.childCount <= 1) break;
+    let removed = false;
+    let pagePos = 0;
+    for (let index = 0; index < doc.childCount; index += 1) {
+      const page = doc.child(index);
+      const firstBody = page.firstChild?.type.name === 'documentHeader' ? 1 : 0;
+      const endIndex =
+        page.lastChild?.type.name === 'documentFooter' ? page.childCount - 1 : page.childCount;
+      if (endIndex <= firstBody) {
+        editor.view.dispatch(editor.state.tr.delete(pagePos, pagePos + page.nodeSize));
+        removed = true;
+        break;
+      }
+      pagePos += page.nodeSize;
+    }
+    if (!removed) break;
   }
 
   // Üstbilgi/altbilgi: ilk sayfada varsa eksik sayfalara kopyala.

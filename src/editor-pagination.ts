@@ -46,13 +46,150 @@ export function continuationJoinOffset(
   return size;
 }
 
-/** Sayfadaki bir çocuk bloğun ölçümü (sayfa içi sıralı). */
+/**
+ * Sayfadaki bir çocuk bloğun ölçümü (sayfa içi sıralı).
+ */
 export interface PaginationChild {
   /** Düğüm türü adı (`documentHeader`, `documentFooter`, `paragraph`, `table`…). */
   type: string;
   top: number;
   bottom: number;
   height: number;
+}
+
+/** Sayfanın gövde altındaki boş alan ölçüsü (görsel px). */
+export interface PageFreeSpace {
+  /** İlk gövde bloğunun indeksi (üstbilgi varsa 1). */
+  firstBody: number;
+  /** Son gövde bloğunun indeksi; gövde yoksa `null`. */
+  lastBodyIndex: number | null;
+  /** Altbilgi indeksi; yoksa çocuk sayısı. */
+  footerIndex: number;
+  /** Gövde için üst sınır (altbilgi yüksekliği düşülmüş alt kenar). */
+  limit: number;
+  /** Son gövde bloğunun altında kalan boşluk; negatifse taşma var. */
+  free: number;
+}
+
+/**
+ * Sayfanın gövde altındaki boş alanını hesaplar (yukarı reflow için).
+ *
+ * `children` ölçümleri `paginationOverflow` ile aynıdır (alt margin dahil).
+ * Üstbilgi/altbilgi gövde sayılmaz; gövde yoksa üstbilgi altından (veya içerik
+ * üstünden) alt sınıra kalan boşluk döner.
+ */
+export function findPageFreeSpace(
+  children: readonly PaginationChild[],
+  contentTop: number,
+  contentBottom: number,
+): PageFreeSpace {
+  if (children.length === 0) {
+    return {
+      firstBody: 0,
+      lastBodyIndex: null,
+      footerIndex: 0,
+      limit: contentBottom,
+      free: contentBottom - contentTop,
+    };
+  }
+  const last = children[children.length - 1];
+  const footerIndex = last.type === 'documentFooter' ? children.length - 1 : children.length;
+  const footerHeight = footerIndex < children.length ? last.height : 0;
+  const limit = contentBottom - footerHeight;
+  const firstBody = children[0].type === 'documentHeader' ? 1 : 0;
+  if (footerIndex - 1 < firstBody) {
+    const startBottom = firstBody > 0 ? children[0].bottom : contentTop;
+    return {
+      firstBody,
+      lastBodyIndex: null,
+      footerIndex,
+      limit,
+      free: limit - startBottom,
+    };
+  }
+  const lastBodyIndex = footerIndex - 1;
+  return {
+    firstBody,
+    lastBodyIndex,
+    footerIndex,
+    limit,
+    free: limit - children[lastBodyIndex].bottom,
+  };
+}
+
+/**
+ * Önceki sayfaya çekilecek paragraf/başlık için gereken en az boşluk.
+ *
+ * Çok satırlı paragrafta en az bir satır (+ margin'ler) sığmalı; tek satırlı
+ * paragrafta tüm satır sığmalı — aksi hâlde paragraf aşağı-yukarı salınır
+ * (çekilir, taşma pass'i bölmeden geri atar).
+ */
+export function paragraphPullThreshold(
+  blockHeight: number,
+  firstLineHeight: number,
+  marginTop: number,
+  marginBottom: number,
+): number | null {
+  if (!(blockHeight > 0) || !(firstLineHeight > 0)) return null;
+  return marginTop + marginBottom + Math.min(blockHeight, firstLineHeight);
+}
+
+export function canPullParagraphUp(
+  free: number,
+  blockHeight: number,
+  firstLineHeight: number,
+  marginTop: number,
+  marginBottom: number,
+  tolerance = 1,
+): boolean {
+  const needed = paragraphPullThreshold(
+    blockHeight,
+    firstLineHeight,
+    marginTop,
+    marginBottom,
+  );
+  return needed !== null && free + tolerance >= needed;
+}
+
+/**
+ * Sayfa sonunda bölünmüş paragrafın devamı önceki sayfaya birleştirilebilir mi?
+ *
+ * Devam parçası önceki sayfanın son paragrafına eklendiğinde en az bir satır
+ * sığmalı (boşluk satır yüksekliğine yetmeli); fazlası taşma pass'inde yeniden
+ * bölünür. `free` son gövde bloğunun margin'i dahil altından sınıra kalan
+ * boşluktur; birleştirmede paragrafın kendi alt margin'i korunduğundan
+ * karşılaştırma doğrudan satır yüksekliğiyledir.
+ */
+export function canJoinContinuationUp(
+  free: number,
+  lineHeight: number,
+  tolerance = 1,
+): boolean {
+  return lineHeight > 0 && free + tolerance >= lineHeight;
+}
+
+/** Taşınan blok sayfanın son gövde paragrafına/başlığına birleştirilmeli mi? */
+export function shouldJoinPulledBlock(
+  moved: FlowBlockLike | null | undefined,
+  lastBody: FlowBlockLike | null | undefined,
+): boolean {
+  if (!moved || !moved.type || !lastBody || !lastBody.type) return false;
+  if (!isContinuationBlock(moved)) return false;
+  const movedName = moved.type.name;
+  const last = lastBody.type.name;
+  return (
+    (movedName === 'paragraph' || movedName === 'heading') &&
+    movedName === last
+  );
+}
+
+/** Bölünemeyen blok (tablo/resim/liste) önceki sayfaya bütün olarak sığar mı? */
+export function wholeBlockFits(
+  free: number,
+  blockFootprint: number,
+  tolerance = 1,
+): boolean {
+  return blockFootprint > 0 && free + tolerance >= blockFootprint;
 }
 
 export interface PaginationSplit {
