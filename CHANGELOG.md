@@ -1,3 +1,8 @@
+## 0.7.13 (2026-12-27)
+
+- `js-udf-tools ^0.12.18`: UYAP form alanı (`<field>`) ve `<space>` paragraf içeriği düz yazı olarak okunur (belgedeki alan yazısı kaybolmaz).
+- `CLAUDE.md` eklendi (AGENTS.md referansı; Claude/asistan commit ve `Co-Authored-By` yasağı).
+
 ## 0.7.12 (2026-12-27)
 
 - Resim boyutlandırma: seçili resmin dört köşesinden çekilir, oranı korunur. Resim satırın, tablo hücresinin ve sayfanın yazı alanını aşamaz. Dar ekranda köşe imlecin altında kalır, dokunmatikte de çalışır, çekerken Esc vazgeçer.
