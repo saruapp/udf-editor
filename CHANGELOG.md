@@ -1,3 +1,8 @@
+## 0.7.10 (2026-12-27)
+
+- UYAP'ta kaydedilmiş resimli belge düzenlenip indirilince resimler korunur ve belge UYAP Döküman Editörü'nde açılır (`js-udf-tools ^0.12.15`).
+- UDF'ye konamayan resim (ör. internet sayfasından yapıştırılan) varsa indirme mesajında bildirilir: "Bir resim belgeye eklenemedi."
+
 ## 0.7.9 (2026-12-27)
 
 - Sayfalama transaction'ları kullanıcı işleminin undo olayına bağlanır (`appendedTransaction`): Ctrl+Z/Ctrl+Y sayfalamayı ayrı adım olarak geri almaz; kullanıcı değişikliğiyle birlikte satır bölme/taşıma da geri alınır/yeniden uygulanır. İçe aktarma sayfalaması undo geçmişine girmez.

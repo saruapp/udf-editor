@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { parseUdf, renderUdfHtml, udfToHtml } from 'js-udf-tools/browser';
-import { exportUdfBytes, marginsEqual, preservedUdfBytes } from './udf-export';
+import {
+  exportUdfBytes,
+  marginsEqual,
+  missingImagesNotice,
+  preservedUdfBytes,
+} from './udf-export';
 
 const MARGINS = { top: 3, right: 2, bottom: 1, left: 1.5 };
 
@@ -150,5 +155,27 @@ describe('preservedUdfBytes', () => {
     expect(marginsEqual({ ...MARGINS }, { ...MARGINS, right: 1 })).toBe(false);
     expect(marginsEqual({ ...MARGINS }, { ...MARGINS, bottom: 2 })).toBe(false);
     expect(marginsEqual({ ...MARGINS }, { ...MARGINS, left: 1 })).toBe(false);
+  });
+});
+
+/** docs/UDF_EDITOR.md §15 — belgeye konamayan resim sessizce kaybolmaz. */
+describe('missingImagesNotice', () => {
+  const ok = '<img src="data:image/png;base64,iVBORw0KGgo=">';
+
+  it('bütün resimler gömülebiliyorsa uyarı vermez', () => {
+    expect(missingImagesNotice('<p>Metin</p>')).toBe('');
+    expect(missingImagesNotice(ok)).toBe('');
+    expect(
+      missingImagesNotice('<img src="data:image/png;base64,iVBO\nRw0KGgo=" alt="x">'),
+    ).toBe('');
+  });
+
+  it('uzak ya da bozuk resmi sayısıyla bildirir', () => {
+    expect(missingImagesNotice(`${ok}<img alt="a" src="https://ornek.test/a.png">`)).toBe(
+      ' Bir resim belgeye eklenemedi.',
+    );
+    expect(missingImagesNotice('<img src="#"><img alt="kaynaksız">')).toBe(
+      ' 2 resim belgeye eklenemedi.',
+    );
   });
 });

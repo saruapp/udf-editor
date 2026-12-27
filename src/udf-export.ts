@@ -1,6 +1,7 @@
 import {
   DOCUMENT_SPACING,
   htmlToUdfBytes,
+  isEmbeddableImageSource,
   sanitizeEditorHtml,
   wrapEditorHtml,
 } from 'js-udf-tools/browser';
@@ -28,6 +29,22 @@ export async function exportUdfBytes(
     DOCUMENT_SPACING,
   );
   return htmlToUdfBytes(prepared, { margins });
+}
+
+/**
+ * UDF'e konamayan resimler için kullanıcı uyarısı (docs/UDF_EDITOR.md §15).
+ *
+ * Uzak adresli (ör. internet sayfasından yapıştırılan) ya da verisi bozuk resim
+ * belgeye yazılmaz; belge açılır durumda iner. Eksik resim yoksa boş metin döner.
+ */
+export function missingImagesNotice(html: string): string {
+  const missing = (html.match(/<img\b[^>]*>/gi) ?? []).filter(
+    (tag) => !isEmbeddableImageSource(/\ssrc="([^"]*)"/i.exec(tag)?.[1] ?? ''),
+  ).length;
+  if (missing === 0) return '';
+  return missing === 1
+    ? ' Bir resim belgeye eklenemedi.'
+    : ` ${missing} resim belgeye eklenemedi.`;
 }
 
 /**

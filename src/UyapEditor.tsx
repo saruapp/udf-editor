@@ -73,7 +73,12 @@ import {
   type UdfSignatureSigner,
   type UdfSignatureView,
 } from './udf-import';
-import { exportUdfBytes, marginsEqual, preservedUdfBytes } from './udf-export';
+import {
+  exportUdfBytes,
+  marginsEqual,
+  missingImagesNotice,
+  preservedUdfBytes,
+} from './udf-export';
 import { printDocument } from './print-pdf';
 import { UdfTab } from './editor-tab';
 import { attachUdfSignature, expandUdfTabStops } from 'js-udf-tools/browser';
@@ -858,6 +863,7 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(function 
     setMessage(null);
     try {
       let blob: Blob | null = null;
+      let notice = '';
       if (kind === 'udf') {
         // Hiç değişiklik yoksa içe aktarılan orijinal baytlar (imzalıysa
         // `sign.sgn` dahil) aynen indirilir; düzenleme/kenar boşluğu değişikliği
@@ -869,6 +875,7 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(function 
           originalMargins: originalMarginsRef.current,
         });
         const bytes = original ?? (await exportUdfBytes(html, margins));
+        if (!original) notice = missingImagesNotice(html);
         blob = new Blob([Uint8Array.from(bytes)], {
           type: 'application/udf',
         });
@@ -884,7 +891,9 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(function 
       }
       if (blob) downloadBlob(blob, safeFileName(title, kind));
       setMessage(
-        kind === 'pdf' ? 'PDF yazdırma penceresi açıldı.' : `${kind.toUpperCase()} indirildi.`,
+        kind === 'pdf'
+          ? 'PDF yazdırma penceresi açıldı.'
+          : `${kind.toUpperCase()} indirildi.${notice}`,
       );
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'Belge indirilemedi.');
@@ -929,7 +938,7 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(function 
       });
       const fileName = safeFileName(title, 'udf').replace(/\.udf$/i, '-imzali.udf');
       downloadBlob(blob, fileName);
-      setMessage('İmzalı UDF indirildi.');
+      setMessage(`İmzalı UDF indirildi.${original ? '' : missingImagesNotice(html)}`);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'Belge imzalanamadı.');
     } finally {
