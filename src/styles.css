@@ -569,6 +569,14 @@
 .uyap-editor-content img {
   max-width: 100%;
   height: auto;
+  vertical-align: bottom;
+}
+
+/* Satır içi resim: satırın altına oturur, altında harf payı bırakmaz (tam
+   sayfa tarama bir sonraki sayfaya taşmasın). */
+.uyap-editor-content [data-resize-container] {
+  max-width: 100%;
+  vertical-align: bottom;
 }
 
 .uyap-editor-content a {

@@ -11,7 +11,6 @@ import { EditorContent, useEditor, useEditorState } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import TextAlign from '@tiptap/extension-text-align';
 import { Color, FontFamily, FontSize, TextStyle } from '@tiptap/extension-text-style';
-import Image from '@tiptap/extension-image';
 import Highlight from '@tiptap/extension-highlight';
 import Subscript from '@tiptap/extension-subscript';
 import Superscript from '@tiptap/extension-superscript';
@@ -95,6 +94,7 @@ import {
 import {
   DocumentFooter,
   DocumentHeader,
+  DocumentImage,
   EditorDocument,
   Page,
   TemplateHeading,
@@ -561,17 +561,7 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(function 
       TemplateTableRow,
       TemplateTableCell,
       TemplateTableHeader,
-      Image.configure({
-        allowBase64: true,
-        inline: false,
-        resize: {
-          enabled: true,
-          directions: ['top-left', 'top-right', 'bottom-left', 'bottom-right'],
-          minWidth: 20,
-          minHeight: 20,
-          alwaysPreserveAspectRatio: true,
-        },
-      }),
+      DocumentImage,
       DocumentHeader,
       DocumentFooter,
       UdfTab,
@@ -2513,10 +2503,22 @@ function findParagraphSplitPosition(
   limit: number,
 ): number | null {
   const tolerance = 1;
-  const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+  const walker = lineContentWalker(element);
   const range = document.createRange();
-  let current = walker.nextNode() as Text | null;
-  while (current) {
+  let node = walker.nextNode();
+  while (node) {
+    if (node instanceof HTMLImageElement) {
+      if (node.getBoundingClientRect().bottom > limit + tolerance) {
+        // Taşan resim bölünmez: paragraf resmin önünden ayrılır.
+        const view = node.closest('[data-resize-container]') ?? node;
+        const parent = view.parentNode as HTMLElement;
+        const pos = editor.view.posAtDOM(parent, Array.from(parent.childNodes).indexOf(view as ChildNode));
+        return pos > nodeStart + 1 && pos < nodeStart + nodeSize - 1 ? pos : null;
+      }
+      node = walker.nextNode();
+      continue;
+    }
+    const current = node as Text;
     const text = current.data;
     if (text.length > 0) {
       range.setStart(current, text.length - 1);
@@ -2543,16 +2545,31 @@ function findParagraphSplitPosition(
         return null;
       }
     }
-    current = walker.nextNode() as Text | null;
+    node = walker.nextNode();
   }
   return null;
+}
+
+/** Satır yerleşimini belirleyen içerik: metinler ve belge resimleri. */
+function lineContentWalker(element: HTMLElement): TreeWalker {
+  return document.createTreeWalker(
+    element,
+    NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT,
+    (node) =>
+      node.nodeType === Node.TEXT_NODE ||
+      (node instanceof HTMLImageElement && !node.classList.contains('ProseMirror-separator'))
+        ? NodeFilter.FILTER_ACCEPT
+        : NodeFilter.FILTER_SKIP,
+  );
 }
 
 /**
  * Paragraf/başlığın ilk satır yüksekliği (görsel px).
  *
- * CSS `line-height` (yoksa `font-size × 1.2`) ile ilk metin satırının
- * ölçülen kutunun büyüğü; boş paragrafta stil değeri kullanılır.
+ * CSS `line-height` (yoksa `font-size × 1.2`) ile ilk satırdaki metin ve
+ * resimlerin ölçülen yüksekliğinin büyüğü; boş paragrafta stil değeri
+ * kullanılır. Resim sayılmazsa sığmayan resimli paragraf iki sayfa arasında
+ * gidip gelir.
  */
 function measureFirstLineHeight(element: HTMLElement, scale: number): number {
   const style = getComputedStyle(element);
@@ -2561,18 +2578,27 @@ function measureFirstLineHeight(element: HTMLElement, scale: number): number {
   const pitch =
     (Number.isFinite(cssLineHeight) && cssLineHeight > 0 ? cssLineHeight : fontSize * 1.2) * scale;
   const range = document.createRange();
-  const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
-  let current = walker.nextNode() as Text | null;
-  let measured = 0;
-  while (current) {
-    if (current.data.length > 0) {
-      range.setStart(current, 0);
-      range.setEnd(current, 1);
-      measured = range.getBoundingClientRect().height;
+  const walker = lineContentWalker(element);
+  let line: { top: number; bottom: number } | null = null;
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    let rect: DOMRect;
+    if (node instanceof HTMLImageElement) {
+      rect = node.getBoundingClientRect();
+    } else {
+      if ((node as Text).data.length === 0) continue;
+      range.setStart(node, 0);
+      range.setEnd(node, 1);
+      rect = range.getBoundingClientRect();
+    }
+    if (!line) {
+      line = { top: rect.top, bottom: rect.bottom };
+    } else if (rect.top < line.bottom - 1 && rect.bottom > line.top + 1) {
+      line = { top: Math.min(line.top, rect.top), bottom: Math.max(line.bottom, rect.bottom) };
+    } else {
       break;
     }
-    current = walker.nextNode() as Text | null;
   }
+  const measured = line ? line.bottom - line.top : 0;
   const height = Math.max(pitch, measured);
   if (height > 0) return height;
   const rectHeight = element.getBoundingClientRect().height;

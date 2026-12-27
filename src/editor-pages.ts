@@ -70,6 +70,31 @@ export function extractPages(html: string): string[] {
   return pages;
 }
 
+const PAGE_HEADER = /^\s*<header\b[^>]*>[\s\S]*?<\/header>/;
+const PAGE_FOOTER = /<footer\b[^>]*>(?:(?!<footer\b)[\s\S])*<\/footer>\s*$/;
+
+/**
+ * Sayfadan sayfaya kopyalanan üst/alt bilgiyi teke indirir.
+ *
+ * Editör üst/alt bilgiyi her sayfada gösterir; UDF'te ise tek eleman bütün
+ * sayfalarda yinelenir. Hepsi yazılırsa belge yeniden açıldığında aynı antet
+ * sayfa sayısı kadar üst üste çıkar. Farklı olan üst/alt bilgiye dokunulmaz.
+ */
+function dropRepeatedDecorations(pages: readonly string[]): string[] {
+  const headers = pages.map((page) => PAGE_HEADER.exec(page)?.[0].trim());
+  const footers = pages.map((page) => PAGE_FOOTER.exec(page)?.[0].trim());
+  return pages.map((page, index) => {
+    let content = page;
+    if (index > 0 && headers[index] && headers[index] === headers[index - 1]) {
+      content = content.replace(PAGE_HEADER, '');
+    }
+    if (footers[index] && footers[index] === footers[index + 1]) {
+      content = content.replace(PAGE_FOOTER, '');
+    }
+    return content;
+  });
+}
+
 /**
  * Editörün A4 sayfalarını dışa aktarım HTML'ine çevirir.
  *
@@ -88,7 +113,7 @@ export function pagesToExportHtml(
   if (pages.length === 0) return html;
 
   if (format === 'udf') {
-    return pages
+    return dropRepeatedDecorations(pages)
       .map((content) => normalizeExportMarks(applyTabStops(content)))
       .join(
         '<div data-page-break="true" style="page-break-before: always;"></div>',

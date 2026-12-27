@@ -1,3 +1,10 @@
+## 0.7.11 (2026-12-27)
+
+- Resim artık satır içidir: yan yana resimler yan yana, yazının içindeki resim yazının içinde kalır; ortalı ve sağa yaslı resim hizasını korur. Taranmış sayfalar yine ayrı paragraflardır.
+- Üst/alt bilgideki resim ve antet tablosu içe aktarılır ve indirilen UDF'de yerinde kalır (`js-udf-tools ^0.12.16`).
+- Her sayfaya kopyalanan aynı üst/alt bilgi UDF'ye bir kez yazılır; belge yeniden açıldığında antet üst üste çıkmaz.
+- Sayfalama resimli paragrafı resmin önünden böler; sığmayan resimli satır önceki sayfaya çekilmez.
+
 ## 0.7.10 (2026-12-27)
 
 - UYAP'ta kaydedilmiş resimli belge düzenlenip indirilince resimler korunur ve belge UYAP Döküman Editörü'nde açılır (`js-udf-tools ^0.12.15`).

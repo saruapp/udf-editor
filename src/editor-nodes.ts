@@ -1,6 +1,7 @@
 import { Node, mergeAttributes } from '@tiptap/core';
 import Paragraph from '@tiptap/extension-paragraph';
 import Heading from '@tiptap/extension-heading';
+import Image from '@tiptap/extension-image';
 import BulletList from '@tiptap/extension-bullet-list';
 import OrderedList from '@tiptap/extension-ordered-list';
 import {
@@ -138,6 +139,23 @@ export const TemplateHeading = Heading.extend({
   renderHTML({ node, HTMLAttributes }) {
     const level = node.attrs.level as number;
     return paragraphHtml(`h${level}` as 'h1', node, HTMLAttributes);
+  },
+});
+
+/**
+ * Belge resmi: satır içidir. UDF'te resim paragrafın parçasıdır; blok olsaydı
+ * paragrafı böler, yanındaki yazıdan ve hizasından ayrılırdı
+ * (docs/UDF_EDITOR.md §15).
+ */
+export const DocumentImage = Image.configure({
+  allowBase64: true,
+  inline: true,
+  resize: {
+    enabled: true,
+    directions: ['top-left', 'top-right', 'bottom-left', 'bottom-right'],
+    minWidth: 20,
+    minHeight: 20,
+    alwaysPreserveAspectRatio: true,
   },
 });
 
