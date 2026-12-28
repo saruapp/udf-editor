@@ -1,4 +1,5 @@
 import type { Editor } from '@tiptap/react';
+import { keepTabStops } from './editor-paragraph';
 import { collectTextRuns, findMatches, type SearchMatch } from './editor-search';
 import { transformText, type TextCaseMode } from './editor-textcase';
 
@@ -167,7 +168,8 @@ export function applyParagraphStyle(
     for (const [key, value] of Object.entries(patch)) {
       const attribute = STYLE_TO_ATTRIBUTE[key];
       if (!attribute) continue;
-      next[attribute] = value;
+      next[attribute] =
+        attribute === 'tabStops' ? keepTabStops(attrs.tabStops as string | null, value) : value;
     }
     return next;
   };

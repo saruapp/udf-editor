@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { computeFitScale } from './fit-scale';
+import { A4_WIDTH_PX, computeFitScale } from './fit-scale';
 
 export interface FitScaleState {
   /** Görsel ölçek (0.25..1). Masaüstünde 1. */
@@ -30,7 +30,7 @@ export interface FitScaleRefs extends FitScaleState {
  * - Font yüklemesi (`document.fonts.ready`) sonrası bir kez yeniden ölçülür.
  * - `ResizeObserver` yoksa (SSR/eski ortam) `supported=false` → eski davranış.
  */
-export function useFitScale(): FitScaleRefs {
+export function useFitScale(pageWidth = A4_WIDTH_PX): FitScaleRefs {
   const [paper, setPaper] = useState<HTMLElement | null>(null);
   const [canvas, setCanvas] = useState<HTMLElement | null>(null);
   const [state, setState] = useState<FitScaleState>({
@@ -52,7 +52,7 @@ export function useFitScale(): FitScaleRefs {
       const paddingLeft = parseFloat(style.paddingLeft) || 0;
       const paddingRight = parseFloat(style.paddingRight) || 0;
       const availableWidth = paper.clientWidth - paddingLeft - paddingRight;
-      const scale = computeFitScale(availableWidth);
+      const scale = computeFitScale(availableWidth, pageWidth);
       const height = Math.ceil(canvas.scrollHeight * scale);
       setState((current) => {
         if (
@@ -91,7 +91,7 @@ export function useFitScale(): FitScaleRefs {
       observer.disconnect();
       if (frame !== null) window.cancelAnimationFrame(frame);
     };
-  }, [paper, canvas]);
+  }, [paper, canvas, pageWidth]);
 
   return { ...state, paperRef: setPaper, canvasRef: setCanvas };
 }

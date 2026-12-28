@@ -47,9 +47,9 @@ describe('exportUdfBytes', () => {
   it('kenar boşluklarını UDF pageFormat’a cm→pt yazar', async () => {
     const bytes = await exportUdfBytes('<p>x</p>', MARGINS);
     const html = await udfToHtml(bytes);
-    // top=3cm→85.039pt, right=2cm→56.693pt, bottom=1cm→28.346pt, left=1.5cm→42.52pt
+    // top=3cm, right=2cm, bottom=1cm, left=1.5cm
     expect(html).toContain(
-      'margin:85.03937007874015pt 56.69291338582677pt 28.346456692913385pt 42.519685039370074pt',
+      'margin:85.04pt 56.69pt 28.35pt 42.52pt',
     );
   });
 

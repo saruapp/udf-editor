@@ -20,7 +20,10 @@ export interface UdfSignatureView extends UdfSignatureSigner {
 
 /** `.udf` içe aktarımının editör girdisi. */
 export interface ImportedUdfDocument {
-  /** Düzenlenebilir gövde HTML'i (üst/alt bilgi dahil; imza bloğu içermez). */
+  /**
+   * Düzenlenebilir gövde HTML'i (üst/alt bilgi ve sayfa ayarı işareti dahil;
+   * imza bloğu içermez).
+   */
   html: string;
   /** Belgenin kendi kenar boşlukları (cm). */
   margins: UdfEditorMargins;

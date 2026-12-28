@@ -83,6 +83,10 @@
 .udf-editor-root .checkbox-inline { margin-right:12px; }
 .udf-editor-root .uyap-ribbon { flex-wrap: wrap; }
 .udf-editor-root .uyap-editor-content .udf-tab { white-space: pre; }
+/* UYAP satırı yalnız boşluktan böler (editor-word-wrap.ts). */
+.udf-editor-root .uyap-editor-content .uyap-word { white-space: pre; }
+.udf-editor-root .uyap-editor-content .uyap-word-join::after { content: "\2060"; }
+.udf-editor-root .uyap-editor-content .uyap-word-start::before { white-space: pre; content: "\a"; }
 .udf-editor-root .uyap-meta { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)) auto; gap:12px; align-items:end; }
 .udf-editor-root .uyap-meta.embedded { grid-template-columns:1fr auto; align-items:center; }
 .udf-editor-root .uyap-meta-copies { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
@@ -359,6 +363,22 @@
   font: inherit;
 }
 
+/* Sayfa Yapısı penceresinde arka plan resmi satırı. */
+.uyap-background-setup {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 12px 0;
+}
+
+.uyap-background-setup img {
+  width: 42px;
+  height: 58px;
+  border: 1px solid var(--color-border);
+  background: #fff;
+}
+
 .uyap-paper {
   padding: 6px 16px 28px;
   background: #e6eaee;
@@ -385,7 +405,7 @@
   position: absolute;
   top: 0;
   left: 50%;
-  width: 21cm;
+  width: var(--uyap-pw, 21cm);
   transform-origin: top center;
   transform: translateX(-50%) scale(var(--uyap-fit-scale, 1));
 }
@@ -400,7 +420,7 @@
 .uyap-paper--no-fit .uyap-canvas {
   position: static;
   left: auto;
-  width: 21cm;
+  width: var(--uyap-pw, 21cm);
   margin: 0 auto;
   transform: none;
 }
@@ -427,6 +447,10 @@
   font-family: 'Times New Roman', Times, serif;
   font-size: 12pt;
   line-height: 1;
+  /* UYAP harf aralığını sıkıştırmaz (AV, To…); satırlar aynı yerden bölünsün. */
+  font-kerning: none;
+  /* Harf genişliği ekran ölçeğine göre yuvarlanmasın; satırlar her ekranda aynı bölünür. */
+  text-rendering: geometricPrecision;
   outline: none;
 }
 
@@ -435,14 +459,55 @@
   position: relative;
   display: flex;
   flex-direction: column;
-  width: 21cm;
-  min-height: 29.7cm;
+  width: var(--uyap-pw, 21cm);
+  /* Son satırın altındaki boşluk kâğıdı uzatmaz, kenar boşluğuna girer. */
+  height: var(--uyap-ph, 29.7cm);
   padding: var(--uyap-mt, 2.5cm) var(--uyap-mr, 2cm) var(--uyap-mb, 2.5cm)
     var(--uyap-ml, 2cm);
-  background: #fff;
-  border: 1px solid #d5dde5;
+  /* Arka plan resmi UYAP'taki gibi kâğıt kenarından verilen uzaklığa gerilir. */
+  background:
+    var(--uyap-bg, none) no-repeat var(--uyap-bg-left, 0) var(--uyap-bg-top, 0) /
+      var(--uyap-bg-width, 100%) var(--uyap-bg-height, 100%),
+    #fff var(--uyap-watermark, none) no-repeat 0 0 / 100% var(--uyap-ph, 29.7cm);
+  /* Çerçeve gölgeyle çizilir; kenarlık yazı alanını UYAP'takinden daraltırdı. */
+  border: 0;
   border-radius: 2px;
-  box-shadow: 0 14px 30px rgba(15, 23, 42, 0.2);
+  box-shadow: 0 0 0 1px #d5dde5, 0 14px 30px rgba(15, 23, 42, 0.2);
+}
+
+/* UYAP'tan indirilen belgenin erişim satırı ve karekodu; yazının üstünde durur. */
+.uyap-editor-content .uyap-page::before {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: var(--uyap-verification, none) no-repeat 0 0 / 100% var(--uyap-ph, 29.7cm);
+  content: '';
+  pointer-events: none;
+}
+
+.uyap-editor-content .uyap-page > * {
+  flex: none;
+}
+
+/* Paragraf sonu işareti de 1 pt yer ister (js-udf-tools `PARAGRAPH_END_CSS`). */
+.uyap-editor-content p:not([data-split], :has(> br:last-child))::after {
+  padding-right: 1pt;
+  font-size: 0;
+  line-height: 0;
+  content: '\2060';
+}
+
+/* Bölünen satırın boş kalan hücresi satırı yükseltmez. */
+.uyap-editor-content p[data-filler]:has(> br:only-child) {
+  margin: 0 !important;
+}
+
+/* Bölünen maddenin devamında işaret yinelenmez. */
+.uyap-editor-content li[data-continuation] {
+  list-style: none;
+}
+.uyap-editor-content li > p[data-filler] {
+  display: none;
 }
 
 /* Sayfa numarası yalnız editörde görünür (çıktıya yazılmaz). */
@@ -457,11 +522,6 @@
   letter-spacing: 0.04em;
   text-transform: uppercase;
   pointer-events: none;
-}
-
-/* Altbilgi, içerik kısa olsa da sayfanın en altına yapışır. */
-.uyap-editor-content .uyap-page footer {
-  margin-top: auto;
 }
 
 /* Tablo sütun genişliği sürükleme tutamacı. */
@@ -479,20 +539,17 @@
   cursor: col-resize;
 }
 
-.uyap-editor-content h1 {
-  font-size: 16pt;
-  margin: 0 0 8pt;
-}
-
-.uyap-editor-content h2 {
-  font-size: 14pt;
-  margin: 0 0 8pt;
-}
-
-.uyap-editor-content h3 {
-  font-size: 12.5pt;
+/* Başlık ölçüleri js-udf-tools `HEADING_CSS` ile aynıdır. */
+.uyap-editor-content :is(h1, h2, h3, h4, h5, h6) {
   margin: 0 0 6pt;
+  font-weight: 700;
 }
+.uyap-editor-content h1 { font-size: 16pt; margin-bottom: 8pt; }
+.uyap-editor-content h2 { font-size: 14pt; margin-bottom: 8pt; }
+.uyap-editor-content h3 { font-size: 13pt; }
+.uyap-editor-content h4 { font-size: 12pt; }
+.uyap-editor-content h5 { font-size: 11pt; }
+.uyap-editor-content h6 { font-size: 10pt; }
 
 .uyap-editor-content p {
   margin: 0 0 6pt;
@@ -500,23 +557,34 @@
 
 .uyap-editor-content ul,
 .uyap-editor-content ol {
-  padding-left: 1.5em;
-  margin: 0 0 6pt;
+  /* UYAP her düzeyi 25 pt girintiler, listenin ardına boşluk koymaz. */
+  padding-left: 25pt;
+  margin: 0;
+}
+
+/* İç içe maddede de UYAP işareti dolu dairedir. */
+.uyap-editor-content ul {
+  list-style-type: disc;
 }
 
 .uyap-editor-content table {
   width: 100%;
   border-collapse: collapse;
-  margin: 0 0 8pt;
+  /* UYAP tablonun altında boşluk bırakmaz. */
+  margin: 0;
 }
 
 .uyap-editor-content td,
 .uyap-editor-content th {
   position: relative;
-  border: 1px solid #333;
-  padding: 4pt 6pt;
+  /* UYAP'ta hücrenin iç boşluğu yoktur ve çizgi yer kaplamaz: satır, yazısı
+     kadar yüksektir. Yandaki pay, UYAP'ın eklediği paragrafın girintisidir. */
+  border: 0;
+  outline: 1px solid #333;
+  outline-offset: -0.5px;
+  padding: 0 1pt 0 3pt;
   vertical-align: top;
-  white-space: pre-wrap;
+  white-space: break-spaces;
   overflow-wrap: anywhere;
   word-break: normal;
   /* Global `th`/`td` tablo stillerini (nowrap, uppercase, gri) sıfırla. */
@@ -527,6 +595,23 @@
   letter-spacing: normal;
   text-align: left;
   text-transform: none;
+}
+
+.uyap-editor-content td,
+.uyap-editor-content th {
+  padding-top: 0 !important;
+  padding-bottom: 0 !important;
+}
+
+.uyap-editor-content table:is([style*='border:none'], [style*='border: none'], [style*='border:0'], [style*='border: 0'], [style*='border-style: none']) > * > tr > *,
+.uyap-editor-content :is(td, th):is([style*='border:none'], [style*='border: none'], [style*='border:0'], [style*='border: 0'], [style*='border-style: none']) {
+  outline: none;
+  padding: 0;
+}
+
+/* UYAP alt bilgideki tablonun çizgisini çizmez (üst bilgidekini çizer). */
+.uyap-editor-content footer :is(td, th) {
+  outline: none;
 }
 
 .uyap-editor-content td p,
@@ -578,6 +663,10 @@
   position: relative;
   display: inline-block;
   max-width: 100%;
+  /* UYAP yazı alanına sığmayan resmi küçük çizer (son 12 pt satırın payı). */
+  --uyap-image-h: calc(
+    var(--uyap-ph, 29.7cm) - var(--uyap-mt, 2.5cm) - var(--uyap-mb, 2.5cm) - 12pt
+  );
   vertical-align: bottom;
 }
 
@@ -668,25 +757,33 @@
   cursor: pointer;
 }
 
-/* Üstbilgi / altbilgi (UDF'te her sayfada tekrar eder). */
+/* Üstbilgi / altbilgi (UDF'te her sayfada tekrar eder). UYAP'taki gibi kâğıt
+   kenarından 20 pt içeride, kenar boşluğunun içinde durur; boşluğa sığmayan
+   kısmı gövdeyi iter. */
 .uyap-editor-content header,
 .uyap-editor-content footer {
-  position: relative;
-  margin: 0 0 10pt;
+  display: flex;
   flex: none;
-  padding: 10pt 8pt 8pt;
-  border: 1px dashed #94a3b8;
-  border-radius: 3pt;
-  background: #f8fafc;
-  color: #334155;
-  font-size: 10pt;
-  line-height: 1.4;
+  flex-direction: column;
+  outline: 1px dashed #94a3b8;
+  outline-offset: 2pt;
+}
+
+.uyap-editor-content header {
+  position: relative;
+  min-height: calc(var(--uyap-mt, 2.5cm) - 20pt);
+  margin: calc(20pt - var(--uyap-mt, 2.5cm)) 0 0;
 }
 
 .uyap-editor-content footer {
-  /* Sayfanın en altına iter (içerik kısa olsa bile). */
-  margin-top: auto;
-  margin-bottom: 0;
+  /* Gövdeden bağımsız olarak kâğıdın altında durur. */
+  position: absolute;
+  right: var(--uyap-mr, 2cm);
+  bottom: 20pt;
+  left: var(--uyap-ml, 2cm);
+  justify-content: flex-end;
+  min-height: calc(var(--uyap-mb, 2.5cm) - 20pt);
+  margin: 0;
 }
 
 .uyap-editor-content header::before,
@@ -883,7 +980,7 @@
 }
 
 .uyap-editor-content .blank-line {
-  height: 12pt;
+  min-height: 12pt;
   margin: 0;
 }
 
@@ -1328,7 +1425,7 @@
   position: sticky;
   top: 0;
   z-index: 2;
-  width: 21cm;
+  width: var(--uyap-pw, 21cm);
   margin: 0 auto 4px;
   padding: 2px 0;
   background: #e6eaee;

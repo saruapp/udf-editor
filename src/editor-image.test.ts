@@ -101,15 +101,15 @@ describe('editörde resim', () => {
     expect(html).toMatch(/<header><table>.*text-align:center.*<img .*Büro.*<\/table><\/header>/);
     expect(html).toMatch(/<p style="text-align:right[^>]*>(?:<span[^>]*>)?imza (?:<\/span>)?<img /);
     expect(html).toMatch(/<td[^>]*><p[^>]*><img [^>]*><span[^>]*> ara <\/span><img [^>]*><\/p><\/td>/);
-    expect(html).toMatch(/<footer[^>]*><img [^>]*><\/footer>/);
+    expect(html).toMatch(/<footer[^>]*><p[^>]*><img [^>]*><\/p><\/footer>/);
   });
 });
 
 describe('çok sayfalı belgede üst/alt bilgi', () => {
   it('her sayfada yinelenen üst/alt bilgi UDF içine bir kez yazılır', async () => {
-    const page = (body: string): string =>
-      `<section data-page="true" class="uyap-page"><header><p>${img(A)}</p></header>${body}<footer><p>Alt</p></footer></section>`;
-    const exported = pagesToExportHtml(page('<p>bir</p>') + page('<p>iki</p>'), 'udf');
+    const page = (body: string, manual = ''): string =>
+      `<section data-page="true" class="uyap-page"${manual}><header><p>${img(A)}</p></header>${body}<footer><p>Alt</p></footer></section>`;
+    const exported = pagesToExportHtml(page('<p>bir</p>') + page('<p>iki</p>', ' data-manual-break="true"'), 'udf');
     const doc = await parseUdf(await exportUdfBytes(exported, MARGINS));
 
     expect(doc.elements.map((element) => element.type)).toEqual([

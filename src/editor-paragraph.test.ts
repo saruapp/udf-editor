@@ -73,7 +73,7 @@ describe('çok düzeyli liste desenleri', () => {
   it('ilk desen 1) → a) → i) sırasını izler', () => {
     expect(LIST_PATTERNS[0].levels.slice(0, 3).map((level) => level.type)).toEqual([
       'NUMBER_TYPE_NUMBER_PARANTHESE',
-      'NUMBER_TYPE_LATIN_SMALL_PARANTHESE',
+      'NUMBER_TYPE_CHAR_SMALL_PARANTHESE',
       'NUMBER_TYPE_ROMAN_SMALL_DOT',
     ]);
   });

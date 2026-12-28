@@ -7,8 +7,9 @@ import {
   useState,
   type CSSProperties,
 } from 'react';
-import { EditorContent, useEditor, useEditorState } from '@tiptap/react';
-import { NodeSelection } from '@tiptap/pm/state';
+import { EditorContent, useEditor, useEditorState, type Editor } from '@tiptap/react';
+import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
+import { EditorState, NodeSelection } from '@tiptap/pm/state';
 import StarterKit from '@tiptap/starter-kit';
 import TextAlign from '@tiptap/extension-text-align';
 import { Color, FontFamily, FontSize, TextStyle } from '@tiptap/extension-text-style';
@@ -33,6 +34,7 @@ import {
   FileDown,
   FilePlus2,
   FileType,
+  Hash,
   Highlighter,
   IndentDecrease,
   IndentIncrease,
@@ -81,7 +83,23 @@ import {
 } from './udf-export';
 import { printDocument } from './print-pdf';
 import { UdfTab } from './editor-tab';
-import { attachUdfSignature, expandUdfTabStops } from 'js-udf-tools/browser';
+import {
+  attachUdfSignature,
+  expandUdfTabStops,
+  LIST_MARKER_CSS,
+  A4_HEIGHT_PT,
+  A4_WIDTH_PT,
+  HEADING_SIZES_PT,
+  DEFAULT_BACKGROUND_MARGIN,
+  DEFAULT_PAGE_SETUP,
+  pageSetupHtml,
+  verificationImage,
+  takePageSetup,
+  uyapSideMargins,
+  type PageBackground,
+  type PageSetup,
+  type UdfVerification,
+} from 'js-udf-tools/browser';
 import {
   Button,
   Card,
@@ -97,6 +115,7 @@ import {
   DocumentHeader,
   EditorDocument,
   Page,
+  SplitBlocks,
   TemplateHeading,
   TemplateParagraph,
   TypedBulletList,
@@ -107,23 +126,23 @@ import {
   TemplateTableRow,
 } from './editor-nodes';
 import { EMPTY_DOCUMENT, findTemplate, templateToDocument } from './editor-templates';
+import { UyapLineHeight } from './editor-line-height';
+import { UyapWordWrap } from './editor-word-wrap';
+import { deleteAcrossPages } from './editor-page-boundary';
+import { moveToCell, moveToEdge } from './editor-navigation';
 import { pagesToExportHtml } from './editor-pages';
-import {
-  canJoinContinuationUp,
-  canPullParagraphUp,
-  continuationJoinOffset,
-  findPageFreeSpace,
-  findPaginationOverflow,
-  movedCursorPosition,
-  paginationMoveStart,
-  shouldJoinPulledBlock,
-  snapTextSplitIndex,
-  wholeBlockFits,
-  type PaginationChild,
-} from './editor-pagination';
+import { joinSplitBlock } from './editor-flow';
+import { paginatePages } from './editor-paginate';
+import { UndoWithPages } from './editor-undo';
 import { ImageSizeBox } from './ImageSizeBox';
-import { DecorationSync } from './editor-decorations';
-import { DocumentImage } from './editor-image';
+import {
+  DecorationSync,
+  PageNumbers,
+  setPageNumber,
+  toggleDecoration,
+  type DecorationType,
+} from './editor-decorations';
+import { DocumentImage, insertedImageSize } from './editor-image';
 import { RibbonGroup } from './RibbonGroup';
 import { DropdownMenu, MenuItem } from './DropdownMenu';
 import { FontPicker } from './FontPicker';
@@ -140,8 +159,8 @@ import {
 } from './editor-paragraph';
 import { EditorRuler, type RulerIndents } from './editor-ruler';
 import { columnResizingPluginKey } from '@tiptap/pm/tables';
-import { canJoin } from '@tiptap/pm/transform';
 import { useFitScale } from './use-fit-scale';
+import { A4_HEIGHT_PX, A4_WIDTH_PX } from './fit-scale';
 import { DEFAULT_FONT_FAMILY, QUICK_FONT_FAMILIES, UYAP_FONT_FAMILIES } from './editor-fonts';
 import { MAIN_COLORS, paletteRows } from './editor-colors';
 import { transformText, type TextCaseMode } from './editor-textcase';
@@ -174,25 +193,60 @@ const DEFAULT_FONT_SIZE = '12pt';
 /** UYAP 5.4.20 punto listesi (17 seçenek). */
 const FONT_SIZE_PT = [8, 9, 10, 11, 12, 13, 14, 16, 18, 20, 22, 24, 26, 28, 36, 48, 72];
 
+const PAGE_NUMBER_PLACES = [
+  { label: 'Altta ortada', type: 'documentFooter', align: 'center' },
+  { label: 'Altta sağda', type: 'documentFooter', align: 'right' },
+  { label: 'Altta solda', type: 'documentFooter', align: 'left' },
+  { label: 'Üstte ortada', type: 'documentHeader', align: 'center' },
+  { label: 'Üstte sağda', type: 'documentHeader', align: 'right' },
+  { label: 'Üstte solda', type: 'documentHeader', align: 'left' },
+] as const;
+
+/** Arka plan resmini ve kâğıt kenarına uzaklığını veren CSS değişkenleri. */
+function backgroundVariables(background: PageBackground | null): Record<string, string> {
+  if (!background) return {};
+  const { top, right, bottom, left } = background.margins;
+  return {
+    '--uyap-bg': `url("${background.src}")`,
+    '--uyap-bg-top': `${top}pt`,
+    '--uyap-bg-left': `${left}pt`,
+    '--uyap-bg-width': `calc(100% - ${left + right}pt)`,
+    '--uyap-bg-height': `calc(100% - ${top + bottom}pt)`,
+  };
+}
+
+/** UYAP'tan indirilen belgenin alt satırı, karekodu ve sicil filigranı. */
+function verificationVariables(
+  verification: UdfVerification | undefined,
+  landscape: boolean,
+): Record<string, string> {
+  return verification
+    ? {
+        '--uyap-verification': `url("${verificationImage(verification, { landscape })}")`,
+        '--uyap-watermark': `url("${verificationImage({ registry: verification.registry }, { landscape, watermark: true })}")`,
+      }
+    : {};
+}
+
 /** UYAP madde işareti türleri (6). */
 const BULLET_TYPES = [
-  { value: 'BULLET_TYPE_CIRCLE', label: 'Dolu daire' },
-  { value: 'BULLET_TYPE_SQUARE', label: 'Dolu kare' },
-  { value: 'BULLET_TYPE_SQUARE_HOLLOW', label: 'Boş kare' },
+  { value: 'BULLET_TYPE_ELLIPSE', label: 'Dolu daire' },
+  { value: 'BULLET_TYPE_RECTANGLE', label: 'Dolu kare' },
+  { value: 'BULLET_TYPE_RECTANGLE_D', label: 'Boş kare' },
   { value: 'BULLET_TYPE_ARROW', label: 'Ok' },
   { value: 'BULLET_TYPE_DIAMOND', label: 'Baklava' },
-  { value: 'BULLET_TYPE_TRIANGLE_RIGHT', label: 'Sağ üçgen' },
+  { value: 'BULLET_TYPE_TRIANGLE', label: 'Sağ üçgen' },
 ];
 
 /** UYAP numara biçimleri (8). */
 const NUMBER_TYPES = [
   { value: 'NUMBER_TYPE_NUMBER_DOT', label: '1.' },
-  { value: 'NUMBER_TYPE_NUMBER_DASH', label: '1-' },
+  { value: 'NUMBER_TYPE_NUMBER_TRE', label: '1-' },
   { value: 'NUMBER_TYPE_NUMBER_PARANTHESE', label: '1)' },
   { value: 'NUMBER_TYPE_ROMAN_BIG_DOT', label: 'I.' },
-  { value: 'NUMBER_TYPE_LATIN_BIG_DOT', label: 'A.' },
-  { value: 'NUMBER_TYPE_LATIN_SMALL_PARANTHESE', label: 'a)' },
-  { value: 'NUMBER_TYPE_LATIN_SMALL_DOT', label: 'a.' },
+  { value: 'NUMBER_TYPE_CHAR_BIG_DOT', label: 'A.' },
+  { value: 'NUMBER_TYPE_CHAR_SMALL_PARANTHESE', label: 'a)' },
+  { value: 'NUMBER_TYPE_CHAR_SMALL_DOT', label: 'a.' },
   { value: 'NUMBER_TYPE_ROMAN_SMALL_DOT', label: 'i.' },
 ];
 
@@ -212,7 +266,7 @@ const FONT_FAMILY_OPTIONS = [
 ];
 
 /**
- * Paragraf stilleri — js-udf-tools eşleşmesi: h1–h6 sırasıyla 24/20/16/14/12/10pt.
+ * Paragraf stilleri. Puntolar ekranda ve dosyada aynıdır (UDF_EDITOR.md §24).
  * `hint` kullanıcıya stilin ne anlama geldiğini söyler.
  */
 const BLOCK_TYPES = [
@@ -221,13 +275,31 @@ const BLOCK_TYPES = [
     label: 'Gövde (12pt)',
     hint: 'Normal metin — 12 punto, 1.5 satır aralığı.',
   },
-  { value: 'h1', label: 'Başlık 1 (24pt)', hint: 'Belge ana başlığı — 24 punto, kalın.' },
-  { value: 'h2', label: 'Başlık 2 (20pt)', hint: 'Üst düzey bölüm başlığı — 20 punto, kalın.' },
-  { value: 'h3', label: 'Başlık 3 (16pt)', hint: 'Bölüm başlığı — 16 punto, kalın.' },
-  { value: 'h4', label: 'Başlık 4 (14pt)', hint: 'Alt bölüm başlığı — 14 punto, kalın.' },
-  { value: 'h5', label: 'Başlık 5 (12pt)', hint: 'Küçük başlık — 12 punto, kalın.' },
-  { value: 'h6', label: 'Başlık 6 (10pt)', hint: 'En küçük başlık — 10 punto, kalın.' },
+  ...[
+    'Belge ana başlığı',
+    'Üst düzey bölüm başlığı',
+    'Bölüm başlığı',
+    'Alt bölüm başlığı',
+    'Küçük başlık',
+    'En küçük başlık',
+  ].map((hint, index) => ({
+    value: `h${index + 1}`,
+    label: `Başlık ${index + 1} (${HEADING_SIZES_PT[index + 1]}pt)`,
+    hint: `${hint} — ${HEADING_SIZES_PT[index + 1]} punto, kalın.`,
+  })),
 ];
+
+/** Kendi puntosu verilmemiş yazının, bulunduğu paragraf stilinden gelen puntosu. */
+function blockFontSize(blockType = 'paragraph'): string {
+  const label = BLOCK_TYPES.find((type) => type.value === blockType)?.label;
+  return /\((\d+)pt\)/.exec(label ?? '')?.[1] ?? DEFAULT_FONT_SIZE;
+}
+
+/** Başlığın ya da gövdenin puntosu (sayı). */
+const inheritedFontSize = (block: ProseMirrorNode | null): number =>
+  Number.parseFloat(
+    blockFontSize(block?.type.name === 'heading' ? `h${block.attrs.level}` : 'paragraph'),
+  );
 
 const BLOCK_HINTS: Record<string, string> = Object.fromEntries(
   BLOCK_TYPES.map((type) => [type.value, type.hint]),
@@ -235,6 +307,9 @@ const BLOCK_HINTS: Record<string, string> = Object.fromEntries(
 
 /** Editör içinde serbestçe kullanılabilen (tarayıcıya kaçmayan) kombinasyonlar. */
 const ALLOWED_SHORTCUTS = ['z', 'y', 'a', 'c', 'x', 'v'];
+
+/** Ctrl ile de çalışan gezinme ve silme tuşları. */
+const WORD_KEYS = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Backspace', 'Delete'];
 
 function sanitizeMargins(value: unknown): UdfEditorMargins {
   const clamp = (input: unknown, fallback: number): number => {
@@ -249,6 +324,17 @@ function sanitizeMargins(value: unknown): UdfEditorMargins {
     left: clamp(record.left, DEFAULT_MARGINS.left),
     right: clamp(record.right, DEFAULT_MARGINS.right),
   };
+}
+
+/**
+ * Yeni açılan belgede geri alınacak bir şey yoktur. Geçmiş kalırsa Ctrl+Z
+ * belgenin açılışını geri alır ve sayfaları siler.
+ */
+function forgetHistory({ view }: Editor, keepSelection = true): void {
+  const { doc, plugins, selection } = view.state;
+  view.updateState(
+    EditorState.create({ doc, plugins, ...(keepSelection ? { selection } : {}) }),
+  );
 }
 
 function downloadBlob(blob: Blob, fileName: string): void {
@@ -315,17 +401,11 @@ function readFileAsDataUrl(file: File): Promise<string> {
   });
 }
 
-/** Görselin doğal ölçüsünü en fazla `maxWidth` px'e indirir. */
-function imageSize(dataUrl: string, maxWidth = 450) {
+/** Görselin doğal ölçüsü (piksel). */
+function imageSize(dataUrl: string) {
   return new Promise<{ width: number; height: number }>((resolve) => {
     const image = new window.Image();
-    image.onload = () => {
-      const ratio = image.naturalWidth > maxWidth ? maxWidth / image.naturalWidth : 1;
-      resolve({
-        width: Math.round(image.naturalWidth * ratio),
-        height: Math.round(image.naturalHeight * ratio),
-      });
-    };
+    image.onload = () => resolve({ width: image.naturalWidth, height: image.naturalHeight });
     image.onerror = () => resolve({ width: 0, height: 0 });
     image.src = dataUrl;
   });
@@ -364,6 +444,10 @@ function selectionTextStyleValues(
   return [...values];
 }
 
+/** Belgeden gelen ad CSS değeridir (`'Courier New', monospace`); kutuda yalnız adı yazar. */
+const fontName = (value: string): string =>
+  value.split(',')[0].trim().replace(/^(['"])(.*)\1$/, '$2');
+
 /** Bir puntoyu UYAP'ın hazır listesinde komşu değere taşır (14 → 16). */
 function neighborFontSize(size: number, direction: 1 | -1): number {
   if (direction > 0) {
@@ -382,7 +466,7 @@ function stepFontSize(editor: import('@tiptap/react').Editor, direction: 1 | -1)
     const current =
       Number.parseFloat(
         textStyleValue((state.storedMarks ?? state.doc.resolve(from).marks()) as never, 'fontSize'),
-      ) || 12;
+      ) || inheritedFontSize(state.selection.$from.parent);
     editor
       .chain()
       .focus()
@@ -392,13 +476,13 @@ function stepFontSize(editor: import('@tiptap/react').Editor, direction: 1 | -1)
   }
 
   const tr = state.tr;
-  state.doc.nodesBetween(from, to, (node, position) => {
+  state.doc.nodesBetween(from, to, (node, position, parent) => {
     if (!node.isText) return;
     const start = Math.max(from, position);
     const end = Math.min(to, position + node.nodeSize);
     if (start >= end) return;
     const mark = node.marks.find((item) => item.type.name === 'textStyle');
-    const current = Number.parseFloat(String(mark?.attrs?.fontSize ?? '')) || 12;
+    const current = Number.parseFloat(String(mark?.attrs?.fontSize ?? '')) || inheritedFontSize(parent);
     const attrs = {
       ...(mark?.attrs ?? {}),
       fontSize: `${neighborFontSize(current, direction)}pt`,
@@ -476,6 +560,9 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(function 
   const [margins, setMargins] = useState<UdfEditorMargins>(() =>
     initialMargins ? sanitizeMargins(initialMargins) : { ...DEFAULT_MARGINS },
   );
+  const [pageSetup, setPageSetup] = useState<PageSetup>(
+    () => takePageSetup(initialHtml ?? '').setup,
+  );
   const [dirty, setDirty] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState<UdfEditorFormat | null>(null);
@@ -509,11 +596,15 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(function 
   const [paragraphAlign, setParagraphAlign] = useState('left');
   const imageRef = useRef<HTMLInputElement>(null);
   const importRef = useRef<HTMLInputElement>(null);
+  const backgroundRef = useRef<HTMLInputElement>(null);
   const marginsRef = useRef(margins);
+  const pageSetupRef = useRef(pageSetup);
   /** İçe aktarılan dosyanın ham baytları (değişiklik yoksa imzaları korur). */
   const originalUdfRef = useRef<Uint8Array | null>(null);
   const originalMarginsRef = useRef<UdfEditorMargins | null>(null);
   const isPaginatingRef = useRef(false);
+  // Sayfalaması henüz yapılmamış son kullanıcı işlemi.
+  const waitingRef = useRef<import('@tiptap/pm/state').Transaction | null>(null);
   const paginationFrameRef = useRef<number | null>(null);
   const paginationRef = useRef<
     | ((
@@ -522,7 +613,7 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(function 
       ) => void)
     | null
   >(null);
-  const fit = useFitScale();
+  const fit = useFitScale(pageSetup.landscape ? A4_HEIGHT_PX : A4_WIDTH_PX);
 
   const editor = useEditor({
     extensions: [
@@ -545,6 +636,8 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(function 
       }),
       EditorDocument,
       Page,
+      SplitBlocks,
+      UndoWithPages.configure({ waiting: () => waitingRef.current }),
       TemplateParagraph,
       TemplateHeading.configure({ levels: [1, 2, 3, 4, 5, 6] }),
       TextStyle,
@@ -568,25 +661,40 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(function 
       DecorationSync,
       DocumentHeader,
       DocumentFooter,
+      PageNumbers,
       UdfTab,
+      UyapLineHeight,
+      UyapWordWrap,
     ],
     content: initialHtml ? templateToDocument(initialHtml) : EMPTY_DOCUMENT,
     // Yazarken kendiliğinden biçim oluşturma (markdown) kapalı: ne yazarsan o.
     enableInputRules: false,
     enablePasteRules: false,
+    // Yan yana boşluklar yazının parçasıdır; kaynak HTML'in biçim boşluğunu
+    // `templateToDocument` ayıklar.
+    parseOptions: { preserveWhitespace: true },
     editorProps: {
       attributes: {
         class: 'uyap-editor-content',
         'aria-label': 'Belge içeriği',
         spellcheck: 'true',
       },
+      // Kopyalanan parça yapıştırıldığı yerde sayfa sınırı ya da devam değildir.
+      transformPastedHTML: (html) =>
+        html.replace(/\sdata-(?:continuation|manual-break|filler)="true"/g, ''),
       handleKeyDown: (view, event) => {
         const key = event.key;
         const mod = event.ctrlKey || event.metaKey;
 
-        // Tab: odak kaçmaz, belgeye sekme eklenir. Shift+Tab girintiyi azaltır.
+        // Tab: odak kaçmaz, belgeye sekme eklenir; tabloda yandaki hücreye geçer.
         if (key === 'Tab' && !mod && !event.altKey) {
           event.preventDefault();
+          joinSplit(view);
+          const toCell = moveToCell(view.state, event.shiftKey ? -1 : 1);
+          if (toCell) {
+            view.dispatch(toCell);
+            return true;
+          }
           if (!event.shiftKey) {
             // Ham `\t` metni yerine gerçek `udf-tab` atomu ekle: aksi hâlde
             // HTML boşlukları çökertiyor ve sekme metnin gerisine kayıyordu.
@@ -598,12 +706,31 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(function 
           return true;
         }
 
+        if ((key === 'Backspace' || key === 'Delete') && !event.altKey) {
+          // Bölünen liste ve tabloda sınır kalkar, tuş bütün blokta işler.
+          joinSplit(view);
+          const tr = deleteAcrossPages(view.state, key === 'Backspace' ? -1 : 1);
+          if (tr) {
+            event.preventDefault();
+            view.dispatch(tr.scrollIntoView());
+            return true;
+          }
+        }
+
         if (/^F\d{1,2}$/.test(key)) {
           event.preventDefault();
           return true;
         }
 
+        if (mod && !event.altKey && (key === 'Home' || key === 'End')) {
+          event.preventDefault();
+          view.dispatch(moveToEdge(view.state, key === 'Home' ? 'start' : 'end', event.shiftKey));
+          return true;
+        }
+
         if (mod && !event.altKey) {
+          // Kelime kelime gezme, seçme ve silme tarayıcının kendi davranışıdır.
+          if (WORD_KEYS.includes(key)) return false;
           if (!ALLOWED_SHORTCUTS.includes(key.toLowerCase())) {
             event.preventDefault();
             event.stopPropagation();
@@ -648,7 +775,17 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(function 
   // Sayfada değişiklik varken yenileme/kapatma onaya sunulur.
   useEffect(() => {
     marginsRef.current = margins;
-  }, [margins]);
+    pageSetupRef.current = pageSetup;
+  }, [margins, pageSetup]);
+
+  // Kenar boşluğu ya da yön değişince yazı yeni sayfa ölçüsüne göre bölünür.
+  const paperKey = [margins.top, margins.bottom, margins.left, margins.right, pageSetup.landscape].join();
+  const paperKeyRef = useRef(paperKey);
+  useEffect(() => {
+    if (!editor || paperKeyRef.current === paperKey) return;
+    paperKeyRef.current = paperKey;
+    paginationRef.current?.(editor);
+  }, [editor, paperKey]);
 
   useEffect(() => {
     if (!dirty) return;
@@ -669,15 +806,14 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(function 
       paginationFrameRef.current = null;
       if (isPaginatingRef.current) return;
       isPaginatingRef.current = true;
+      waitingRef.current = null;
       try {
-        paginatePages(instance, marginsRef.current, sourceTransaction);
+        if (paginatePages(instance, sourceTransaction)) forgetHistory(instance);
       } finally {
-        // Kendi dispatch'imizin onUpdate'i yeniden sayfalamayı tetiklemesin.
-        requestAnimationFrame(() => {
-          isPaginatingRef.current = false;
-        });
+        isPaginatingRef.current = false;
       }
     });
+    waitingRef.current = sourceTransaction;
   };
 
   // UDF tab durakları: her güncellemeden sonra sekme genişliklerini ölç.
@@ -735,7 +871,7 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(function 
         alignJustify: instance?.isActive({ textAlign: 'justify' }) ?? false,
         canUndo: instance?.can().undo() ?? false,
         canRedo: instance?.can().redo() ?? false,
-        fontFamily: families.length === 1 ? families[0] : '',
+        fontFamily: families.length === 1 ? fontName(families[0]) : '',
         fontFamilyMixed: families.length > 1,
         fontSize: sizes.length === 1 ? sizes[0] : '',
         fontSizeMixed: sizes.length > 1,
@@ -752,9 +888,11 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(function 
   // Punto alanı imleçteki/ seçimdeki gerçek değeri gösterir (karışık → boş).
   useEffect(() => {
     setSizeDraft(
-      state?.fontSizeMixed ? '' : String(state?.fontSize || DEFAULT_FONT_SIZE).replace('pt', ''),
+      state?.fontSizeMixed
+        ? ''
+        : String(state?.fontSize || blockFontSize(state?.blockType)).replace('pt', ''),
     );
-  }, [state?.fontSize, state?.fontSizeMixed]);
+  }, [state?.fontSize, state?.fontSizeMixed, state?.blockType]);
 
   useEffect(() => {
     if (!sizeMenuOpen) return;
@@ -807,8 +945,23 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(function 
     };
   }, [editor, fit.scale]);
 
+  const marginsChanged =
+    originalMarginsRef.current !== null && !marginsEqual(margins, originalMarginsRef.current);
+  // İmzalı belge değişince imzasıyla birlikte UYAP'ın doğrulama bilgisi de düşer;
+  // imzasız belgede UYAP gibi korunur.
+  const verification =
+    importedSignature && (dirty || marginsChanged) ? undefined : pageSetup.verification;
+  const verificationRef = useRef(verification);
+  verificationRef.current = verification;
+  const currentSetup = (): PageSetup => ({
+    ...pageSetupRef.current,
+    verification: verificationRef.current,
+  });
+
   // Dışa aktarma/dışa verme yardımcıları (kaydetme uygulamada).
-  const exportHtml = () => (editor ? pagesToExportHtml(editor.getHTML(), 'udf') : '');
+  const exportAs = (kind: UdfEditorFormat) =>
+    editor ? pageSetupHtml(currentSetup()) + pagesToExportHtml(editor.getHTML(), kind) : '';
+  const exportHtml = () => exportAs('udf');
 
   useImperativeHandle(
     ref,
@@ -816,9 +969,13 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(function 
       exportHtml,
       getMargins: () => marginsRef.current,
       insertText: (text: string) => {
-        editor?.chain().focus().insertContent(text).run();
+        editor
+          ?.chain()
+          .focus()
+          .insertContent(text, { parseOptions: { preserveWhitespace: 'full' } })
+          .run();
       },
-      getHtml: () => editor?.getHTML() ?? '',
+      getHtml: () => (editor ? pageSetupHtml(currentSetup()) + editor.getHTML() : ''),
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [editor],
@@ -842,7 +999,7 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(function 
     if (!editor) return;
     const numeric = Number.parseFloat(sizeDraft.replace(',', '.'));
     if (!Number.isFinite(numeric) || numeric < 6 || numeric > 72) {
-      setSizeDraft(String(state?.fontSize || DEFAULT_FONT_SIZE).replace('pt', ''));
+      setSizeDraft(String(state?.fontSize || blockFontSize(state?.blockType)).replace('pt', ''));
       return;
     }
     applyFontSize(numeric);
@@ -852,7 +1009,7 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(function 
     if (!editor) return;
     const exportDocument = port?.exportDocument;
     if (kind === 'docx' && !exportDocument) return;
-    const html = pagesToExportHtml(editor.getHTML(), kind);
+    const html = exportAs(kind);
     setBusy(kind);
     setMessage(null);
     try {
@@ -898,7 +1055,7 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(function 
 
   const signAndDownload = async () => {
     if (!editor || !port?.signDocument) return;
-    const html = pagesToExportHtml(editor.getHTML(), 'udf');
+    const html = exportHtml();
     setSigning(true);
     setMessage(null);
     try {
@@ -954,9 +1111,11 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(function 
   const resetDocument = () => {
     if (!editor) return;
     editor.commands.setContent(EMPTY_DOCUMENT, { emitUpdate: false });
+    forgetHistory(editor, false);
     setTitle('Belge');
     setDocumentType('Dilekçe');
     setMargins({ ...DEFAULT_MARGINS });
+    setPageSetup({ ...DEFAULT_PAGE_SETUP });
     originalUdfRef.current = null;
     originalMarginsRef.current = null;
     setDirty(false);
@@ -972,11 +1131,16 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(function 
       const bytes = new Uint8Array(await file.arrayBuffer());
       const imported = await importUdfDocument(bytes);
       const nextMargins = sanitizeMargins(imported.margins);
+      const nextSetup = takePageSetup(imported.html).setup;
       editor.commands.setContent(templateToDocument(prepareTabText(imported.html)), {
         emitUpdate: false,
+        parseOptions: { preserveWhitespace: true },
       });
+      forgetHistory(editor, false);
       setMargins(nextMargins);
       marginsRef.current = nextMargins;
+      setPageSetup(nextSetup);
+      pageSetupRef.current = nextSetup;
       originalUdfRef.current = bytes;
       originalMarginsRef.current = nextMargins;
       const name = file.name.replace(/\.udf$/i, '');
@@ -997,13 +1161,10 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(function 
         // sayılmamalı (dirty olursa orijinal imzalı baytlar korunamaz).
         isPaginatingRef.current = true;
         try {
-          paginatePages(editor, nextMargins);
+          paginatePages(editor);
         } finally {
-          window.requestAnimationFrame(() => {
-            isPaginatingRef.current = false;
-          });
+          isPaginatingRef.current = false;
         }
-        expandUdfTabStops(editor.view.dom);
       });
     } catch {
       setMessage('Geçerli bir UDF dosyası değil.');
@@ -1025,7 +1186,23 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(function 
       return;
     }
     const level = Number(value.replace('h', '')) as 1 | 2 | 3 | 4 | 5 | 6;
-    editor.chain().focus().toggleHeading({ level }).run();
+    editor
+      .chain()
+      .focus()
+      .command(({ tr }) => {
+        // Yazının eski puntosu başlığınkini ezmesin (içe aktarılan yazıda hep vardır).
+        const range = tr.selection.$from.blockRange(tr.selection.$to);
+        const type = editor.schema.marks.textStyle;
+        if (!range) return true;
+        tr.doc.nodesBetween(range.start, range.end, (node, pos) => {
+          const mark = node.isText ? type.isInSet(node.marks) : undefined;
+          if (!mark?.attrs.fontSize) return;
+          tr.addMark(pos, pos + node.nodeSize, type.create({ ...mark.attrs, fontSize: null }));
+        });
+        return true;
+      })
+      .toggleHeading({ level })
+      .run();
   };
 
   const pickImage = () => imageRef.current?.click();
@@ -1046,7 +1223,7 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(function 
           src: dataUrl,
           alt: file.name,
           title: file.name,
-          ...(size.width ? { width: size.width, height: size.height } : {}),
+          ...(size.width && size.height ? insertedImageSize(editor, size) : {}),
         })
         .run();
     } catch {
@@ -1054,40 +1231,40 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(function 
     }
   };
 
-  const insertHeader = () => {
+  const toggleHeaderFooter = (type: DecorationType) => {
     if (!editor) return;
-    const page = currentPage(editor);
-    if (!page) return;
-    if (page.node.firstChild?.type.name === 'documentHeader') {
-      removePageNode(editor, page, 'documentHeader');
-      return;
-    }
-    editor
-      .chain()
-      .focus()
-      .insertContentAt(page.pos + 1, {
-        type: 'documentHeader',
-        content: [{ type: 'paragraph' }],
-      })
-      .run();
+    editor.view.dispatch(toggleDecoration(editor.state, type).scrollIntoView());
+    editor.view.focus();
   };
 
-  const insertFooter = () => {
+  const placePageNumber = (place: Parameters<typeof setPageNumber>[1]) => {
     if (!editor) return;
-    const page = currentPage(editor);
-    if (!page) return;
-    if (page.node.lastChild?.type.name === 'documentFooter') {
-      removePageNode(editor, page, 'documentFooter');
+    editor.view.dispatch(setPageNumber(editor.state, place));
+    editor.view.focus();
+  };
+
+  const changePageSetup = (patch: Partial<PageSetup>) => {
+    setPageSetup((current) => ({ ...current, ...patch }));
+    setDirty(true);
+    onDirtyChange?.(true);
+  };
+
+  const chooseBackground = async (file: File) => {
+    if (file.size > 5 * 1024 * 1024) {
+      setMessage('Görsel 5 MB sınırını aşıyor.');
       return;
     }
-    editor
-      .chain()
-      .focus()
-      .insertContentAt(page.pos + page.node.nodeSize - 1, {
-        type: 'documentFooter',
-        content: [{ type: 'paragraph' }],
-      })
-      .run();
+    try {
+      const margin = DEFAULT_BACKGROUND_MARGIN;
+      changePageSetup({
+        background: {
+          src: await readFileAsDataUrl(file),
+          margins: { top: margin, right: margin, bottom: margin, left: margin },
+        },
+      });
+    } catch {
+      setMessage('Görsel eklenemedi.');
+    }
   };
 
   /**
@@ -1284,6 +1461,12 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(function 
     setMessage('Paragraf özellikleri uygulandı.');
   };
 
+  /** Liste ve tablo komutu sayfalara bölünmüş bloğun bütününe işler. */
+  const whole = () => {
+    joinSplit(editor.view);
+    return editor.chain().focus();
+  };
+
   /** Çok düzeyli deseni mevcut (veya yeni) listeye uygular. */
   const applyListPattern = (label: string) => {
     const pattern = LIST_PATTERNS.find((item) => item.label === label);
@@ -1291,11 +1474,12 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(function 
     const first = pattern.levels[0];
     if (!editor.isActive('bulletList') && !editor.isActive('orderedList')) {
       if (first.kind === 'bullet') {
-        editor.chain().focus().toggleBulletList().run();
+        whole().toggleBulletList().run();
       } else {
-        editor.chain().focus().toggleOrderedList().run();
+        whole().toggleOrderedList().run();
       }
     }
+    joinSplit(editor.view);
     const { state, view } = editor;
     const tr = state.tr;
     let changed = false;
@@ -1389,11 +1573,9 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(function 
   const setBulletType = (value: string) => {
     if (!editor) return;
     if (state?.bulletList) {
-      editor.chain().focus().updateAttributes('bulletList', { bulletType: value }).run();
+      whole().updateAttributes('bulletList', { bulletType: value }).run();
     } else {
-      editor
-        .chain()
-        .focus()
+      whole()
         .toggleBulletList()
         .updateAttributes('bulletList', { bulletType: value })
         .run();
@@ -1403,11 +1585,9 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(function 
   const setNumberType = (value: string) => {
     if (!editor) return;
     if (state?.orderedList) {
-      editor.chain().focus().updateAttributes('orderedList', { numberType: value }).run();
+      whole().updateAttributes('orderedList', { numberType: value }).run();
     } else {
-      editor
-        .chain()
-        .focus()
+      whole()
         .toggleOrderedList()
         .updateAttributes('orderedList', { numberType: value })
         .run();
@@ -1416,17 +1596,15 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(function 
 
   const setNumberStart = (value: number) => {
     if (!editor) return;
-    editor
-      .chain()
-      .focus()
+    whole()
       .updateAttributes('orderedList', { start: Math.max(1, value) })
       .run();
   };
 
   const changeListLevel = (direction: 1 | -1) => {
     if (!editor) return;
-    if (direction > 0) editor.chain().focus().sinkListItem('listItem').run();
-    else editor.chain().focus().liftListItem('listItem').run();
+    if (direction > 0) whole().sinkListItem('listItem').run();
+    else whole().liftListItem('listItem').run();
   };
 
   const setLineSpacing = (value: string) =>
@@ -1565,11 +1743,15 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(function 
     return <p className="muted">Editör yükleniyor…</p>;
   }
 
-  const marginsChanged =
-    originalMarginsRef.current !== null && !marginsEqual(margins, originalMarginsRef.current);
+  const sideMargins = uyapSideMargins(
+    cmToPt(margins.left),
+    cmToPt(margins.right),
+    pageSetup.landscape ? A4_HEIGHT_PT : A4_WIDTH_PT,
+  );
 
   return (
     <>
+      <style>{LIST_MARKER_CSS}</style>
       {!embedded && (
         <div className={headerTitle === null ? 'udf-actions-bar' : 'udf-page-header'}>
           {headerTitle !== null && (
@@ -1750,7 +1932,9 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(function 
                       {FONT_SIZE_PT.map((size) => {
                         const active =
                           !state?.fontSizeMixed &&
-                          Number.parseFloat(String(state?.fontSize || DEFAULT_FONT_SIZE)) === size;
+                          Number.parseFloat(
+                            String(state?.fontSize || blockFontSize(state?.blockType)),
+                          ) === size;
                         return (
                           <button
                             key={size}
@@ -1913,7 +2097,7 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(function 
               >
                 <MenuItem
                   active={Boolean(state?.bulletList)}
-                  onSelect={() => editor.chain().focus().toggleBulletList().run()}
+                  onSelect={() => whole().toggleBulletList().run()}
                 >
                   Madde listesi {state?.bulletList ? '(kaldır)' : ''}
                 </MenuItem>
@@ -1935,7 +2119,7 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(function 
               >
                 <MenuItem
                   active={Boolean(state?.orderedList)}
-                  onSelect={() => editor.chain().focus().toggleOrderedList().run()}
+                  onSelect={() => whole().toggleOrderedList().run()}
                 >
                   Numaralı liste {state?.orderedList ? '(kaldır)' : ''}
                 </MenuItem>
@@ -2056,15 +2240,23 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(function 
             {toolbarButton(
               state?.hasHeader ? 'Üstbilgiyi kaldır' : 'Üstbilgi ekle',
               Boolean(state?.hasHeader),
-              insertHeader,
+              () => toggleHeaderFooter('documentHeader'),
               <PanelTop size={16} />,
             )}
             {toolbarButton(
               state?.hasFooter ? 'Altbilgiyi kaldır' : 'Altbilgi ekle',
               Boolean(state?.hasFooter),
-              insertFooter,
+              () => toggleHeaderFooter('documentFooter'),
               <PanelBottom size={16} />,
             )}
+            <DropdownMenu label="Sayfa numarası" title="Sayfa numarası" icon={<Hash size={16} />}>
+              {PAGE_NUMBER_PLACES.map(({ label, ...place }) => (
+                <MenuItem key={label} onSelect={() => placePageNumber(place)}>
+                  {label}
+                </MenuItem>
+              ))}
+              <MenuItem onSelect={() => placePageNumber(null)}>Kaldır</MenuItem>
+            </DropdownMenu>
             {toolbarButton(
               'Sayfa Yapısı',
               false,
@@ -2082,25 +2274,25 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(function 
                 {toolbarButton(
                   'Sütun ekle',
                   false,
-                  () => editor.chain().focus().addColumnAfter().run(),
+                  () => whole().addColumnAfter().run(),
                   <Columns3 size={16} />,
                 )}
                 {toolbarButton(
                   'Satır sil',
                   false,
-                  () => editor.chain().focus().deleteRow().run(),
+                  () => whole().deleteRow().run(),
                   <Minus size={16} />,
                 )}
                 {toolbarButton(
                   'Sütun sil',
                   false,
-                  () => editor.chain().focus().deleteColumn().run(),
+                  () => whole().deleteColumn().run(),
                   <Minus size={16} style={{ transform: 'rotate(90deg)' }} />,
                 )}
                 {toolbarButton(
                   'Tabloyu sil',
                   false,
-                  () => editor.chain().focus().deleteTable().run(),
+                  () => whole().deleteTable().run(),
                   <Trash2 size={16} />,
                 )}
               </>
@@ -2128,6 +2320,19 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(function 
           }}
         />
 
+        <input
+          ref={backgroundRef}
+          type="file"
+          accept="image/*"
+          aria-label="Arka plan resmi seç"
+          hidden
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            if (file) void chooseBackground(file);
+            event.target.value = '';
+          }}
+        />
+
         <div
           ref={fit.paperRef}
           className={fit.supported ? 'uyap-paper' : 'uyap-paper uyap-paper--no-fit'}
@@ -2141,7 +2346,12 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(function 
             <div
               ref={fit.canvasRef}
               className="uyap-canvas"
-              style={{ '--uyap-fit-scale': String(fit.scale) } as CSSProperties}
+              style={
+                {
+                  '--uyap-fit-scale': String(fit.scale),
+                  ...(pageSetup.landscape ? { '--uyap-pw': '29.7cm', '--uyap-ph': '21cm' } : {}),
+                } as CSSProperties
+              }
             >
               <div className="uyap-ruler-shell">
                 <EditorRuler
@@ -2150,7 +2360,7 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(function 
                   indents={rulerIndents}
                   onIndentsChange={applyRulerIndents}
                   margins={{ left: margins.left, right: margins.right }}
-                  pageWidthCm={21}
+                  pageWidthCm={pageSetup.landscape ? 29.7 : 21}
                 />
               </div>
               <div
@@ -2159,8 +2369,10 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(function 
                   {
                     '--uyap-mt': `${margins.top}cm`,
                     '--uyap-mb': `${margins.bottom}cm`,
-                    '--uyap-ml': `${margins.left}cm`,
-                    '--uyap-mr': `${margins.right}cm`,
+                    '--uyap-ml': `${sideMargins.left}pt`,
+                    '--uyap-mr': `${sideMargins.right}pt`,
+                    ...backgroundVariables(pageSetup.background),
+                    ...verificationVariables(verification, pageSetup.landscape),
                   } as CSSProperties
                 }
               >
@@ -2413,7 +2625,7 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(function 
                 min={0.5}
                 max={5}
                 step={0.1}
-                value={margins[key]}
+                value={Math.round(margins[key] * 100) / 100}
                 onChange={(event) => {
                   const value = Number(event.target.value);
                   if (!Number.isFinite(value)) return;
@@ -2421,6 +2633,29 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(function 
                 }}
               />
             ))}
+          </div>
+          <Select
+            label="Yön"
+            value={pageSetup.landscape ? 'landscape' : 'portrait'}
+            onChange={(event) => changePageSetup({ landscape: event.target.value === 'landscape' })}
+            options={[
+              { value: 'portrait', label: 'Dikey' },
+              { value: 'landscape', label: 'Yatay' },
+            ]}
+          />
+          <div className="uyap-background-setup">
+            <span>Arka plan resmi</span>
+            {pageSetup.background && (
+              <img src={pageSetup.background.src} alt="Seçili arka plan resmi" />
+            )}
+            <Button variant="secondary" onClick={() => backgroundRef.current?.click()}>
+              {pageSetup.background ? 'Değiştir' : 'Resim seç'}
+            </Button>
+            {pageSetup.background && (
+              <Button variant="ghost" onClick={() => changePageSetup({ background: null })}>
+                Kaldır
+              </Button>
+            )}
           </div>
           <div className="document-actions">
             <Button variant="secondary" onClick={() => setMargins({ ...DEFAULT_MARGINS })}>
@@ -2481,6 +2716,12 @@ function currentPage(editor: {
   return null;
 }
 
+/** İmleçteki liste ya da tablo sayfalara bölünmüşse komuttan önce birleştirir. */
+function joinSplit(view: import('@tiptap/pm/view').EditorView): void {
+  const tr = joinSplitBlock(view.state);
+  if (tr) view.dispatch(tr);
+}
+
 /** İmleç sayfanın üstbilgi/altbilgi bölümünde mi? */
 function cursorInPageChrome(editor: { state: import('@tiptap/pm/state').EditorState }): boolean {
   const { $from } = editor.state.selection;
@@ -2490,546 +2731,6 @@ function cursorInPageChrome(editor: { state: import('@tiptap/pm/state').EditorSt
     if (name === 'page') return false;
   }
   return false;
-}
-
-/**
- * Taşan bir paragraf/başlıkta sayfanın altına sığan son satırı bulur ve
- * bölme konumunu (ProseMirror belge konumu) döner.
- *
- * Tüm paragrafı sonraki sayfaya atmak yerine satır akışını korur. İlk satır
- * zaten taşıyorsa (bölme içeriğin başında kalıyorsa) `null` döner; bu durumda
- * blok bütün olarak taşınır. Boş/eşleşmeyen durumda da `null`.
- */
-function findParagraphSplitPosition(
-  editor: import('@tiptap/react').Editor,
-  element: HTMLElement,
-  nodeStart: number,
-  nodeSize: number,
-  limit: number,
-): number | null {
-  const tolerance = 1;
-  const walker = lineContentWalker(element);
-  const range = document.createRange();
-  let node = walker.nextNode();
-  while (node) {
-    if (node instanceof HTMLImageElement) {
-      if (node.getBoundingClientRect().bottom > limit + tolerance) {
-        // Taşan resim bölünmez: paragraf resmin önünden ayrılır.
-        const view = node.closest('[data-resize-container]') ?? node;
-        const parent = view.parentNode as HTMLElement;
-        const pos = editor.view.posAtDOM(parent, Array.from(parent.childNodes).indexOf(view as ChildNode));
-        return pos > nodeStart + 1 && pos < nodeStart + nodeSize - 1 ? pos : null;
-      }
-      node = walker.nextNode();
-      continue;
-    }
-    const current = node as Text;
-    const text = current.data;
-    if (text.length > 0) {
-      range.setStart(current, text.length - 1);
-      range.setEnd(current, text.length);
-      if (range.getBoundingClientRect().bottom > limit + tolerance) {
-        // İlk taşan satırın ilk karakterini ikili aramayla bul.
-        let low = 0;
-        let high = text.length - 1;
-        while (low < high) {
-          const mid = (low + high) >> 1;
-          range.setStart(current, mid);
-          range.setEnd(current, mid + 1);
-          if (range.getBoundingClientRect().bottom > limit + tolerance) {
-            high = mid;
-          } else {
-            low = mid + 1;
-          }
-        }
-        const boundary = snapTextSplitIndex(text, low);
-        const pos = editor.view.posAtDOM(current, boundary);
-        const contentStart = nodeStart + 1;
-        const contentEnd = nodeStart + nodeSize - 1;
-        if (pos > contentStart && pos < contentEnd) return pos;
-        return null;
-      }
-    }
-    node = walker.nextNode();
-  }
-  return null;
-}
-
-/** Satır yerleşimini belirleyen içerik: metinler ve belge resimleri. */
-function lineContentWalker(element: HTMLElement): TreeWalker {
-  return document.createTreeWalker(
-    element,
-    NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT,
-    (node) =>
-      node.nodeType === Node.TEXT_NODE ||
-      (node instanceof HTMLImageElement && !node.classList.contains('ProseMirror-separator'))
-        ? NodeFilter.FILTER_ACCEPT
-        : NodeFilter.FILTER_SKIP,
-  );
-}
-
-/**
- * Paragraf/başlığın ilk satır yüksekliği (görsel px).
- *
- * CSS `line-height` (yoksa `font-size × 1.2`) ile ilk satırdaki metin ve
- * resimlerin ölçülen yüksekliğinin büyüğü; boş paragrafta stil değeri
- * kullanılır. Resim sayılmazsa sığmayan resimli paragraf iki sayfa arasında
- * gidip gelir.
- */
-function measureFirstLineHeight(element: HTMLElement, scale: number): number {
-  const style = getComputedStyle(element);
-  const fontSize = parseFloat(style.fontSize) || 0;
-  const cssLineHeight = parseFloat(style.lineHeight);
-  const pitch =
-    (Number.isFinite(cssLineHeight) && cssLineHeight > 0 ? cssLineHeight : fontSize * 1.2) * scale;
-  const range = document.createRange();
-  const walker = lineContentWalker(element);
-  let line: { top: number; bottom: number } | null = null;
-  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    let rect: DOMRect;
-    if (node instanceof HTMLImageElement) {
-      rect = node.getBoundingClientRect();
-    } else {
-      if ((node as Text).data.length === 0) continue;
-      range.setStart(node, 0);
-      range.setEnd(node, 1);
-      rect = range.getBoundingClientRect();
-    }
-    if (!line) {
-      line = { top: rect.top, bottom: rect.bottom };
-    } else if (rect.top < line.bottom - 1 && rect.bottom > line.top + 1) {
-      line = { top: Math.min(line.top, rect.top), bottom: Math.max(line.bottom, rect.bottom) };
-    } else {
-      break;
-    }
-  }
-  const measured = line ? line.bottom - line.top : 0;
-  const height = Math.max(pitch, measured);
-  if (height > 0) return height;
-  const rectHeight = element.getBoundingClientRect().height;
-  return rectHeight > 0 ? rectHeight : 16;
-}
-
-interface PageMeasurement {
-  pageNode: import('@tiptap/pm/model').Node;
-  pagePos: number;
-  scale: number;
-  contentTop: number;
-  contentBottom: number;
-  children: HTMLElement[];
-  metrics: PaginationChild[];
-  /** Üstbilgi/altbilgi hariç ilk gövde bloğu indeksi. */
-  firstBody: number;
-  /** Gövdenin bittiği (altbilgi veya çocuk sayısı) sınır. */
-  endIndex: number;
-}
-
-/** Bir sayfanın görünür gövde ölçümünü (DOM + düğüm türleri) çıkarır. */
-function measurePage(
-  doc: import('@tiptap/pm/model').Node,
-  pageElements: HTMLElement[],
-  index: number,
-): PageMeasurement | null {
-  const element = pageElements[index];
-  if (!element || index >= doc.childCount) return null;
-  const pageNode = doc.child(index);
-  const style = getComputedStyle(element);
-  // Responsive ölçek: `getBoundingClientRect` görsel (ölçekli) px döner;
-  // padding/border/min-height layout px olduğu için ölçekle normalize edilir.
-  const pageRect = element.getBoundingClientRect();
-  const scale = element.offsetWidth > 0 ? pageRect.width / element.offsetWidth : 1;
-  const paddingTop = parseFloat(style.paddingTop) || 0;
-  const paddingBottom = parseFloat(style.paddingBottom) || 0;
-  const borderTop = parseFloat(style.borderTopWidth) || 0;
-  const borderBottom = parseFloat(style.borderBottomWidth) || 0;
-  const minHeight = parseFloat(style.minHeight) || 0;
-  // Gerçek içerik kutusu: border/padding ve box-sizing hesaba katılır.
-  // (Eski hesap 1px border + mm yuvarlaması kadar erken/geç bölüyordu.)
-  const contentHeight =
-    style.boxSizing === 'border-box'
-      ? Math.max(0, minHeight - paddingTop - paddingBottom - borderTop - borderBottom)
-      : minHeight;
-  const contentTop = pageRect.top + (borderTop + paddingTop) * scale;
-  const contentBottom = contentTop + contentHeight * scale;
-  const children = Array.from(element.children) as HTMLElement[];
-  // Çocuk düğüm türleri (documentHeader/documentFooter/gövde) DOM sırasıyla eşleşir.
-  const metrics: PaginationChild[] = children.map((child, childIndex) => {
-    const rect = child.getBoundingClientRect();
-    // Flex sütununda alt margin de yer kaplar; ölçüme dahil edilmezse
-    // sayfa A4 yüksekliğini birkaç px aşar veya geç taşar.
-    const childStyle = getComputedStyle(child);
-    const marginBottom = (parseFloat(childStyle.marginBottom) || 0) * scale;
-    return {
-      type: childIndex < pageNode.childCount ? pageNode.child(childIndex).type.name : '',
-      top: rect.top,
-      bottom: rect.bottom + marginBottom,
-      height: rect.height + marginBottom,
-    };
-  });
-  let pagePos = 0;
-  for (let i = 0; i < index; i += 1) pagePos += doc.child(i).nodeSize;
-  const firstBody = metrics.length > 0 && metrics[0].type === 'documentHeader' ? 1 : 0;
-  const endIndex =
-    metrics.length > 0 && metrics[metrics.length - 1].type === 'documentFooter'
-      ? metrics.length - 1
-      : metrics.length;
-  return {
-    pageNode,
-    pagePos,
-    scale,
-    contentTop,
-    contentBottom,
-    children,
-    metrics,
-    firstBody,
-    endIndex,
-  };
-}
-
-/**
- * Uzun şablon içeriğini A4 sayfalara böler.
- *
- * Her sayfanın görünür içerik yüksekliği ölçülür; taşan bloklar bir sonraki
- * sayfaya taşınır. Taşan blok bir paragraf/başlık ise önce sığan satırlarda
- * bölünür (PDF akışıyla aynı davranış), yalnız sığmayan devam kısmı sonraki
- * sayfaya geçer. Üstbilgi/altbilgi ilk sayfadan diğerlerine kopyalanır.
- *
- * Taşma mevcut bir sonraki sayfa varsa onun gövde başına eklenir (yeni sayfa
- * açılmaz); yalnız son sayfadan taşan içerik için yeni A4 sayfası açılır.
- * Böylece üstten boşluk ekleme gibi tekrarlı düzenlemelerde satır başına yeni
- * sayfa oluşmaz; bölünen paragrafın devamı `continuation` işaretiyle
- * işaretlenir ve hedef sayfadaki aynı paragraf parçasıyla birleştirilir.
- */
-function tagPaginationTransaction(
-  tr: import('@tiptap/pm/state').Transaction,
-  sourceTransaction: import('@tiptap/pm/state').Transaction | null,
-): import('@tiptap/pm/state').Transaction {
-  if (sourceTransaction) {
-    // Kullanıcı işleminin transaction'ına "appendedTransaction" olarak bağlan:
-    // sayfalama adımları ayrı undo adımı oluşturmaz; Ctrl+Z kullanıcı
-    // değişikliğiyle birlikte sayfalamayı da geri alır, Ctrl+Y birlikte yeniler.
-    tr.setMeta('appendedTransaction', sourceTransaction);
-  } else {
-    // İçe aktarma/ilk yükleme gibi kullanıcı işlemi olmayan sayfalama.
-    tr.setMeta('addToHistory', false);
-  }
-  return tr;
-}
-
-function isImageSelected(editor: import('@tiptap/react').Editor): boolean {
-  const { selection } = editor.state;
-  return selection instanceof NodeSelection && selection.node.type.name === 'image';
-}
-
-/** Seçim başka sayfaya taşınan bloktaysa yeni yerinde sürer; seçili resim seçili kalır. */
-function restoreMovedSelection(
-  editor: import('@tiptap/react').Editor,
-  position: number | null,
-  imageSelected: boolean,
-): void {
-  if (position === null || position < 0 || position > editor.state.doc.content.size) return;
-  if (imageSelected && editor.state.doc.nodeAt(position)?.type.name === 'image') {
-    editor.commands.setNodeSelection(position);
-  } else {
-    editor.commands.setTextSelection(position);
-  }
-  editor.commands.focus();
-}
-
-function paginatePages(
-  editor: import('@tiptap/react').Editor,
-  margins: UdfEditorMargins,
-  sourceTransaction: import('@tiptap/pm/state').Transaction | null = null,
-): void {
-  // Taşma + yukarı reflow birlikte birkaç tur sürebilir (paragrafı çek,
-  // fazlasını böl, devamı sonraki sayfada birleştir…).
-  for (let guard = 0; guard < 400; guard += 1) {
-    const doc = editor.state.doc;
-    const pageElements = Array.from(
-      editor.view.dom.querySelectorAll('.uyap-page'),
-    ) as HTMLElement[];
-    let changed = false;
-
-    // 1) Aşağı akış: taşan blokları/satırları sonraki sayfaya taşı.
-    for (let index = 0; index < doc.childCount && !changed; index += 1) {
-      const measured = measurePage(doc, pageElements, index);
-      if (!measured) continue;
-      const { pageNode, pagePos, scale, contentBottom, children, metrics } = measured;
-      const overflow = findPaginationOverflow(metrics, contentBottom);
-      if (!overflow) continue;
-      const { overflowIndex: splitIndex, firstBody, endIndex, limit } = overflow;
-      if (splitIndex >= pageNode.childCount) continue;
-
-      let childOffset = pagePos + 1;
-      for (let i = 0; i < splitIndex; i += 1) {
-        childOffset += pageNode.child(i).nodeSize;
-      }
-
-      // Paragraf/başlık yalnızca birkaç satırla taşıyorsa tamamını sonraki
-      // sayfaya atmak yerine sığan satırlarda böl: kalan kısım sonraki sayfaya
-      // akar (PDF/Word akışıyla aynı). Tablo/liste gibi bloklar bütün taşınır.
-      const overflowNode = pageNode.child(splitIndex);
-      if (
-        (overflowNode.type.name === 'paragraph' || overflowNode.type.name === 'heading') &&
-        children[splitIndex]
-      ) {
-        const overflowElement = children[splitIndex];
-        const overflowStyle = getComputedStyle(overflowElement);
-        const overflowMarginBottom = (parseFloat(overflowStyle.marginBottom) || 0) * scale;
-        const splitPos = findParagraphSplitPosition(
-          editor,
-          overflowElement,
-          childOffset,
-          overflowNode.nodeSize,
-          limit - overflowMarginBottom,
-        );
-        if (splitPos !== null) {
-          const tr = tagPaginationTransaction(
-            editor.state.tr.split(splitPos, 1),
-            sourceTransaction,
-          );
-          // Bölünen paragrafın ikinci parçası "devam" işaretlenir; sonraki
-          // düzenlemelerde aynı paragrafın parçaları birleştirilebilsin.
-          const splitPage = tr.doc.child(index);
-          if (splitIndex + 1 < splitPage.childCount) {
-            let remainderPos = pagePos + 1;
-            for (let i = 0; i <= splitIndex; i += 1) {
-              remainderPos += splitPage.child(i).nodeSize;
-            }
-            const remainder = splitPage.child(splitIndex + 1);
-            if (remainder.type.name === 'paragraph' || remainder.type.name === 'heading') {
-              tr.setNodeMarkup(remainderPos, undefined, {
-                ...remainder.attrs,
-                continuation: true,
-              });
-            }
-          }
-          editor.view.dispatch(tr);
-          changed = true;
-          break;
-        }
-      }
-
-      // Taşan ilk gövde bloğu (ör. tam sayfa resim) bölünemiyorsa yerinde kalır;
-      // ardındaki bloklar sonraki sayfaya taşınır (yoksa sayfa taşması kalır).
-      const moveStart = paginationMoveStart({
-        overflowIndex: splitIndex,
-        firstBody,
-        endIndex,
-        limit,
-      });
-      if (moveStart === null) continue;
-      let moveOffset = pagePos + 1;
-      for (let i = 0; i < moveStart; i += 1) {
-        moveOffset += pageNode.child(i).nodeSize;
-      }
-      // Taşınan gövde blokları; altbilgi (varsa) kaynak sayfada son çocuk kalır.
-      const movingNodes: import('@tiptap/pm/model').Node[] = [];
-      let movedEnd = moveOffset;
-      for (let i = moveStart; i < endIndex; i += 1) {
-        movingNodes.push(pageNode.child(i));
-        movedEnd += pageNode.child(i).nodeSize;
-      }
-      if (movingNodes.length === 0) continue;
-
-      const selectionFrom = editor.state.selection.from;
-      const imageSelected = isImageSelected(editor);
-      const tr = tagPaginationTransaction(editor.state.tr, sourceTransaction);
-      const nextIndex = index + 1;
-      if (nextIndex < doc.childCount) {
-        // Sonraki sayfa zaten varsa taşan blokları onun gövde başına (üstbilgi
-        // varsa altına) ekle: her düzenlemede yeni sayfa açmak yerine akış
-        // mevcut sayfaları doldurur (satır satır sayfa çoğalmasını önler).
-        const nextPage = doc.child(nextIndex);
-        const nextPagePos = pagePos + pageNode.nodeSize;
-        const nextHeader =
-          nextPage.firstChild?.type.name === 'documentHeader' ? nextPage.firstChild : null;
-        const insertPos = nextPagePos + 1 + (nextHeader ? nextHeader.nodeSize : 0);
-        const firstBodyIndex = nextHeader ? 1 : 0;
-        const nextFirstBody =
-          firstBodyIndex < nextPage.childCount ? nextPage.child(firstBodyIndex) : null;
-        const joinOffset = continuationJoinOffset(movingNodes, nextFirstBody);
-        tr.insert(insertPos, movingNodes);
-        tr.delete(moveOffset, movedEnd);
-        if (joinOffset !== null) {
-          // Paragrafın iki parçası da "devam" ise birleştir (tek paragrafa dön).
-          const boundary = insertPos - (movedEnd - moveOffset) + joinOffset;
-          if (canJoin(tr.doc, boundary)) tr.join(boundary);
-        }
-      } else {
-        const newPage = editor.schema.nodeFromJSON({
-          type: 'page',
-          content: movingNodes.map((node) => node.toJSON()),
-        });
-        // Yeni sayfayı ekle, sonra taşınan blokları kaynaktan sil (altbilgi hariç).
-        tr.insert(pagePos + pageNode.nodeSize, newPage);
-        tr.delete(moveOffset, movedEnd);
-      }
-      editor.view.dispatch(tr);
-      // İmleç taşınan bloktaysa hedef sayfada aynı göreli konuma gider
-      // (eski davranış: sayfa sonuna, tabloda son hücreye atlıyordu).
-      const target = pageAtIndex(editor.state.doc, index + 1);
-      let mapped: number | null = null;
-      if (target) {
-        const targetHeader =
-          target.node.firstChild?.type.name === 'documentHeader' ? target.node.firstChild : null;
-        const contentStart = target.pos + 1 + (targetHeader ? targetHeader.nodeSize : 0);
-        mapped = movedCursorPosition(selectionFrom, moveOffset, movedEnd, contentStart);
-      }
-      restoreMovedSelection(editor, mapped, imageSelected);
-      changed = true;
-    }
-
-    // 2) Yukarı akış (reflow-up): önceki sayfada boşluk varsa sonraki sayfanın
-    //    ilk gövde bloğunu/satırlarını yukarı çek. Fazlası bir sonraki turda
-    //    taşma pass'i tarafından satır bazlı yeniden bölünür.
-    if (!changed) {
-      for (let index = 0; index + 1 < doc.childCount && !changed; index += 1) {
-        const current = measurePage(doc, pageElements, index);
-        const next = measurePage(doc, pageElements, index + 1);
-        if (!current || !next) continue;
-        // Elle eklenen sayfa sınırı ("Yeni sayfa") yukarı reflow ile kaldırılmaz.
-        if (next.pageNode.attrs.manualBreak === true) continue;
-        if (next.firstBody >= next.endIndex) continue; // sonraki sayfada gövde yok
-        const space = findPageFreeSpace(
-          current.metrics,
-          current.contentTop,
-          current.contentBottom,
-        );
-        if (space.free <= 0) continue;
-
-        const movedIndex = next.firstBody;
-        const movedNode = next.pageNode.child(movedIndex);
-        const movedElement = next.children[movedIndex];
-        if (!movedElement) continue;
-        const movedType = movedNode.type.name;
-        const isTextBlock = movedType === 'paragraph' || movedType === 'heading';
-        const movedStyle = getComputedStyle(movedElement);
-        const marginTop = (parseFloat(movedStyle.marginTop) || 0) * next.scale;
-        const marginBottom = (parseFloat(movedStyle.marginBottom) || 0) * next.scale;
-        const rect = movedElement.getBoundingClientRect();
-        const lastBodyNode =
-          space.lastBodyIndex !== null ? current.pageNode.child(space.lastBodyIndex) : null;
-        const joinContinuation = isTextBlock && shouldJoinPulledBlock(movedNode, lastBodyNode);
-        let canPull: boolean;
-        if (joinContinuation) {
-          const lineHeight = measureFirstLineHeight(movedElement, next.scale);
-          canPull = canJoinContinuationUp(space.free, lineHeight);
-        } else if (isTextBlock) {
-          const lineHeight = measureFirstLineHeight(movedElement, next.scale);
-          canPull = canPullParagraphUp(
-            space.free,
-            rect.height,
-            lineHeight,
-            marginTop,
-            marginBottom,
-          );
-        } else {
-          canPull = wholeBlockFits(space.free, rect.height + marginTop + marginBottom);
-        }
-        if (!canPull) continue;
-
-        // Hedef: mevcut sayfanın gövde sonu (altbilgi öncesi).
-        const currentFooter =
-          current.pageNode.lastChild?.type.name === 'documentFooter'
-            ? current.pageNode.lastChild
-            : null;
-        const insertPos =
-          current.pagePos +
-          current.pageNode.nodeSize -
-          1 -
-          (currentFooter ? currentFooter.nodeSize : 0);
-        // Kaynak: sonraki sayfanın ilk gövde bloğu.
-        let moveFrom = next.pagePos + 1;
-        for (let i = 0; i < movedIndex; i += 1) moveFrom += next.pageNode.child(i).nodeSize;
-        const moveTo = moveFrom + movedNode.nodeSize;
-        const selectionFrom = editor.state.selection.from;
-        const imageSelected = isImageSelected(editor);
-        const tr = tagPaginationTransaction(editor.state.tr, sourceTransaction);
-        const nextBodyCount = next.endIndex - next.firstBody;
-        const removeWholePage = nextBodyCount === 1 && doc.childCount > 1;
-        if (removeWholePage) {
-          // Son gövde bloğu alınan sayfa boş kalmasın: sayfa düğümünü kaldır.
-          tr.delete(next.pagePos, next.pagePos + next.pageNode.nodeSize);
-        } else {
-          tr.delete(moveFrom, moveTo);
-        }
-        tr.insert(insertPos, movedNode);
-        let joined = false;
-        if (joinContinuation && canJoin(tr.doc, insertPos)) {
-          tr.join(insertPos);
-          joined = true;
-        }
-        editor.view.dispatch(tr);
-        let mapped: number | null = null;
-        if (selectionFrom >= moveFrom && selectionFrom < moveTo) {
-          mapped = movedCursorPosition(
-            selectionFrom,
-            moveFrom,
-            moveTo,
-            joined ? insertPos - 2 : insertPos,
-          );
-        }
-        restoreMovedSelection(editor, mapped, imageSelected);
-        changed = true;
-      }
-    }
-
-    if (!changed) break;
-  }
-
-  // Gövdesi olmayan (yalnız üstbilgi/altbilgi kalmış) sayfaları temizle.
-  for (let cleanup = 0; cleanup < 100; cleanup += 1) {
-    const doc = editor.state.doc;
-    if (doc.childCount <= 1) break;
-    let removed = false;
-    let pagePos = 0;
-    for (let index = 0; index < doc.childCount; index += 1) {
-      const page = doc.child(index);
-      const firstBody = page.firstChild?.type.name === 'documentHeader' ? 1 : 0;
-      const endIndex =
-        page.lastChild?.type.name === 'documentFooter' ? page.childCount - 1 : page.childCount;
-      if (endIndex <= firstBody) {
-        const tr = tagPaginationTransaction(
-          editor.state.tr.delete(pagePos, pagePos + page.nodeSize),
-          sourceTransaction,
-        );
-        editor.view.dispatch(tr);
-        removed = true;
-        break;
-      }
-      pagePos += page.nodeSize;
-    }
-    if (!removed) break;
-  }
-
-  // Üstbilgi/altbilgi: ilk sayfada varsa eksik sayfalara kopyala. Her sayfada
-  // güncel doc yeniden okunur: önceki sayfaya eklenen üstbilgi/altbilgi
-  // sonraki sayfaların `pagePos` değerini kaydırır (bayat doc yanlış konum).
-  const firstDoc = editor.state.doc;
-  if (firstDoc.childCount === 0) return;
-  const first = firstDoc.child(0);
-  const headerJSON =
-    first.firstChild?.type.name === 'documentHeader' ? first.firstChild.toJSON() : null;
-  const footerJSON =
-    first.lastChild?.type.name === 'documentFooter' ? first.lastChild.toJSON() : null;
-  if (!headerJSON && !footerJSON) return;
-
-  for (let index = 0; index < editor.state.doc.childCount; index += 1) {
-    const doc = editor.state.doc;
-    const page = doc.child(index);
-    const tr = tagPaginationTransaction(editor.state.tr, sourceTransaction);
-    let pagePos = 0;
-    for (let i = 0; i < index; i += 1) pagePos += doc.child(i).nodeSize;
-    if (footerJSON && page.lastChild?.type.name !== 'documentFooter') {
-      tr.insert(pagePos + page.nodeSize - 1, editor.schema.nodeFromJSON(footerJSON));
-    }
-    const current = tr.doc.child(index);
-    if (headerJSON && current.firstChild?.type.name !== 'documentHeader') {
-      tr.insert(pagePos + 1, editor.schema.nodeFromJSON(headerJSON));
-    }
-    if (tr.docChanged) editor.view.dispatch(tr);
-  }
 }
 
 /** Belgedeki N. sayfa (transaction sonrası). */
@@ -3043,22 +2744,4 @@ function pageAtIndex(doc: import('@tiptap/pm/model').Node, index: number): PageP
     current += 1;
   });
   return target;
-}
-
-/** Sayfa içindeki üstbilgi/altbilgi düğümünü kaldırır. */
-function removePageNode(
-  editor: {
-    chain: () => any;
-  },
-  page: PagePosition,
-  type: 'documentHeader' | 'documentFooter',
-): void {
-  let range: { from: number; to: number } | null = null;
-  page.node.forEach((child, offset) => {
-    if (child.type.name === type) {
-      const from = page.pos + 1 + offset;
-      range = { from, to: from + child.nodeSize };
-    }
-  });
-  if (range) editor.chain().focus().deleteRange(range).run();
 }

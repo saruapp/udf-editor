@@ -42,13 +42,16 @@ function measureLimits(image: HTMLElement): ImageLimits {
   if (!page) return { maxWidth, maxHeight: Number.POSITIVE_INFINITY };
   const pageStyle = getComputedStyle(page);
   // Yuvarlama payı: sınırdaki resim sayfayı bir piksel bile uzatmasın.
-  let maxHeight = px(pageStyle.minHeight) - verticalExtra(pageStyle) - 2;
+  let maxHeight = px(pageStyle.height) - verticalExtra(pageStyle) - 2;
 
+  // Üst ve alt bilginin kenar boşluğunun içinde duran kısmı gövdeden yer almaz.
   for (const child of Array.from(page.children) as HTMLElement[]) {
-    // Alt bilginin `margin-top: auto` boşluğu sayfanın boş yeridir, sayılmaz.
-    if (child.matches('header, footer')) {
-      maxHeight -= child.offsetHeight + px(getComputedStyle(child).marginBottom);
-    }
+    if (!child.matches('header, footer')) continue;
+    const style = getComputedStyle(child);
+    const inMargin = child.matches('header')
+      ? -px(style.marginTop)
+      : px(pageStyle.paddingBottom) - px(style.bottom);
+    maxHeight -= Math.max(child.offsetHeight - inMargin, 0);
   }
   if (image.closest('header, footer')) {
     // Üst/alt bilgi her sayfada yinelenir: en büyük gövde resmi de sığmalı.
@@ -65,6 +68,23 @@ function measureLimits(image: HTMLElement): ImageLimits {
     maxHeight -= verticalExtra(getComputedStyle(node));
   }
   return { maxWidth, maxHeight: Math.max(maxHeight, 0) };
+}
+
+/**
+ * Eklenecek resmin boyutu. UYAP resmin bir pikselini bir punto sayar; imlecin
+ * bulunduğu satıra ya da hücreye sığmayan resim oranını koruyarak küçülür.
+ */
+export function insertedImageSize(editor: Editor, natural: ImageSize): ImageSize {
+  const width = (natural.width * 96) / 72;
+  const { node } = editor.view.domAtPos(editor.state.selection.from);
+  const element = node instanceof HTMLElement ? node : node.parentElement;
+  if (!element) return { width, height: (natural.height * 96) / 72 };
+  const { maxWidth, maxHeight } = measureLimits(element);
+  // Dar hücrede en küçük kenar sınırı uygulanmaz; resim hücreyi taşırmasın.
+  return fitImageSize(width, natural.width / natural.height, {
+    maxWidth: maxWidth > 0 ? maxWidth : width,
+    maxHeight: maxHeight > 0 ? maxHeight : Number.POSITIVE_INFINITY,
+  });
 }
 
 /** Belgedeki boyut; yazılı değilse ekrandaki. */
@@ -173,8 +193,15 @@ class ImageView implements NodeView {
   }
 
   private show(width: unknown, height: unknown): void {
-    this.image.style.width = Number(width) > 0 ? `${Number(width)}px` : '';
-    this.image.style.height = Number(height) > 0 ? `${Number(height)}px` : '';
+    const [w, h] = [Number(width), Number(height)];
+    const sized = w > 0 && h > 0;
+    // Belgedeki ölçü değişmez; yazı alanına sığmayan resim oranıyla küçük görünür.
+    this.dom.style.width = sized
+      ? `min(${w}px, 100%, calc(var(--uyap-image-h) * ${w / h}))`
+      : '';
+    this.image.style.aspectRatio = sized ? `${w} / ${h}` : '';
+    this.image.style.width = sized ? '100%' : w > 0 ? `${w}px` : '';
+    this.image.style.height = sized ? 'auto' : h > 0 ? `${h}px` : '';
   }
 
   private createHandle(corner: Corner): HTMLElement {

@@ -13,7 +13,7 @@ export const FIT_MIN_SCALE = 0.25;
  * Kullanılabilir genişliğe göre 0..1 arası ölçek; masaüstünde 1 (büyütme yok).
  * Geçersiz/negatif genişlikte güvenli varsayılan 1 döner.
  */
-export function computeFitScale(availableWidth: number): number {
+export function computeFitScale(availableWidth: number, pageWidth = A4_WIDTH_PX): number {
   if (!Number.isFinite(availableWidth) || availableWidth <= 0) return 1;
-  return Math.max(FIT_MIN_SCALE, Math.min(1, availableWidth / A4_WIDTH_PX));
+  return Math.max(FIT_MIN_SCALE, Math.min(1, availableWidth / pageWidth));
 }

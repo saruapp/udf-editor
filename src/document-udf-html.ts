@@ -5,6 +5,7 @@
  * alınır; kenar boşlukları render çıktısındaki `@page` kuralından (pt → cm)
  * okunur — belge kendi `pageFormat`'ını korur.
  */
+import { marginPtToCm } from 'js-udf-tools/browser';
 import type { UdfEditorMargins } from './types';
 
 /** Tam HTML dokümanından `<body>` içeriğini çıkarır. */
@@ -15,11 +16,10 @@ export function bodyOfDocument(html: string): string {
 
 const PAGE_MARGIN = /@page\s*\{[^}]*margin:\s*([^;}]+)/i;
 
-/** 1 pt = 2.54/72 cm, iki ondalık. */
 function ptToCm(value: string): number | null {
   const numeric = Number.parseFloat(value);
   if (!Number.isFinite(numeric)) return null;
-  return Math.round(((numeric * 2.54) / 72) * 100) / 100;
+  return marginPtToCm(numeric);
 }
 
 /** A4 varsayılanı (cm) — `@page` kuralı okunamazsa. */

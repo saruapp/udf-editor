@@ -1,6 +1,6 @@
 {
   "name": "udf-editor",
-  "version": "0.7.13",
+  "version": "0.7.14",
   "description": "UYAP UDF belgeleri için tarayıcıda çalışan, düzenlenebilir A4 belge editörü (React)",
   "license": "SEE LICENSE IN LICENSE",
   "type": "module",
@@ -21,7 +21,9 @@
     }
   },
   "files": [
-    "dist"
+    "dist",
+    "README.md",
+    "LICENSE"
   ],
   "sideEffects": [
     "*.css"
@@ -54,7 +56,7 @@
     "@tiptap/pm": "^3.35.2",
     "@tiptap/react": "^3.35.2",
     "@tiptap/starter-kit": "^3.35.2",
-    "js-udf-tools": "^0.12.18",
+    "js-udf-tools": "^0.12.19",
     "lucide-react": "1.74.0"
   },
   "devDependencies": {

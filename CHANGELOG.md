@@ -1,3 +1,14 @@
+## 0.7.14 (2026-12-28)
+
+`js-udf-tools`'un §21–§25 değişikliklerini taşıyan `^0.12.19` sürümünü gerektirir.
+
+- Sayfalar UYAP Doküman Editörü ile aynı yerden bölünür: satır yüksekliği, kelime bölme, sayfa sonu ve paragraf boşluğu kuralları UYAP'ta ölçüldü.
+- Bir sayfadan uzun liste ve tablo sayfalara bölünür, dosyada tek kalır. Dosyaya yalnız "Yeni sayfa" ile konan kesme yazılır.
+- Yeni: sayfa numarası menüsü, yatay sayfa, arka plan resmi (Sayfa yapısı). UYAP'tan indirilen belgenin doğrulama satırı ve karekodu görünür.
+- Tab sonraki hücreye geçer, Ctrl+Home/End seçimi kaldırır, sayfa sınırında Backspace ve Delete çalışır.
+- Açılan belgede Ctrl+Z belgeyi silmez. Düzenlenen tabloda sütun genişlikleri korunur. Yazı tipi adı tırnaksız görünür.
+- npm paketine `README.md` ve `LICENSE` eklendi (`files` alanı); npm sayfasında README görünür.
+
 ## 0.7.13 (2026-12-27)
 
 - `js-udf-tools ^0.12.18`: UYAP form alanı (`<field>`) ve `<space>` paragraf içeriği düz yazı olarak okunur (belgedeki alan yazısı kaybolmaz).

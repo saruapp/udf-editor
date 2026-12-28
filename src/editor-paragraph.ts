@@ -89,6 +89,27 @@ export function tabStopsCssValue(stopsCm: readonly number[]): string {
 }
 
 /**
+ * Yerinden oynamayan durağın dosyadaki yazımını (hiza, dolgu, kesirli konum)
+ * korur. Pencere ve cetvel durakları cm'ye yuvarlayıp yalnız konumunu gösterir.
+ */
+export function keepTabStops(
+  previous: string | null | undefined,
+  next: string | null,
+): string | null {
+  if (!next || !previous) return next;
+  const known = previous.split(/[\s,]+/).filter(Boolean);
+  return next
+    .split(/\s+/)
+    .map(
+      (stop) =>
+        known.find(
+          (old) => Math.abs(Number.parseFloat(old) - Number.parseFloat(stop)) < 0.3,
+        ) ?? stop,
+    )
+    .join(' ');
+}
+
+/**
  * Mevcut paragraf stilinden diyalog değerlerini okur.
  *
  * `tabStops` ayrıca verilebilir: editör düğümü durakları `style` yerine
