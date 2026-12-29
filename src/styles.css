@@ -82,11 +82,12 @@
 .udf-editor-root .document-actions { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
 .udf-editor-root .checkbox-inline { margin-right:12px; }
 .udf-editor-root .uyap-ribbon { flex-wrap: wrap; }
-.udf-editor-root .uyap-editor-content .udf-tab { white-space: pre; }
+/* Belge kuralları sarmalayıcıya bağlı değildir: portal içeriği `.udf-editor-root` olmadan gösterir. */
+.uyap-editor-content .udf-tab { white-space: pre; }
 /* UYAP satırı yalnız boşluktan böler (editor-word-wrap.ts). */
-.udf-editor-root .uyap-editor-content .uyap-word { white-space: pre; }
-.udf-editor-root .uyap-editor-content .uyap-word-join::after { content: "\2060"; }
-.udf-editor-root .uyap-editor-content .uyap-word-start::before { white-space: pre; content: "\a"; }
+.uyap-editor-content .uyap-word { white-space: pre; }
+.uyap-editor-content .uyap-word-join::after { content: "\2060"; }
+.uyap-editor-content .uyap-word-start::before { white-space: pre; content: "\a"; }
 .udf-editor-root .uyap-meta { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)) auto; gap:12px; align-items:end; }
 .udf-editor-root .uyap-meta.embedded { grid-template-columns:1fr auto; align-items:center; }
 .udf-editor-root .uyap-meta-copies { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }

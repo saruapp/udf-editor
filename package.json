@@ -1,6 +1,6 @@
 {
   "name": "udf-editor",
-  "version": "0.7.14",
+  "version": "0.7.15",
   "description": "UYAP UDF belgeleri için tarayıcıda çalışan, düzenlenebilir A4 belge editörü (React)",
   "license": "SEE LICENSE IN LICENSE",
   "type": "module",
@@ -56,7 +56,7 @@
     "@tiptap/pm": "^3.35.2",
     "@tiptap/react": "^3.35.2",
     "@tiptap/starter-kit": "^3.35.2",
-    "js-udf-tools": "^0.12.19",
+    "js-udf-tools": "^0.12.20",
     "lucide-react": "1.74.0"
   },
   "devDependencies": {
@@ -87,5 +87,5 @@
     "type": "git",
     "url": "https://github.com/saruapp/udf-editor"
   },
-  "homepage": "https://github.com/saruapp/udf-editor#readme"
+  "homepage": "https://saruapp.tech/open-source/udf-editor"
 }

@@ -2,7 +2,7 @@
 
 UYAP/UDF belgeleri için tarayıcıda çalışan, düzenlenebilir **A4 belge editörü** (React + Tiptap).
 
-**SARU:** Açık kaynaklı, yerli, KVKK uyumlu belge yönetim sistemleri — [saruapp.tech](https://saruapp.tech)
+SARU: [saruapp.tech/open-source/udf-editor](https://saruapp.tech/open-source/udf-editor)
 
 - Gerçek A4 sayfalar, üst/alt bilgi, tablo, resim, liste, yazı/paragraf biçimi
 - Geri al / yinele, ara-değiştir, sayfa yapısı

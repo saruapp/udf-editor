@@ -1,3 +1,9 @@
+## 0.7.15 (2026-12-29)
+
+- Satır yalnız boşluk ve sekmeden bölünür kuralı `.udf-editor-root` sarmalayıcısı olmadan da çalışır.
+- `js-udf-tools ^0.12.20` bağımlılığı.
+- npm/README bağlantıları saruapp.tech/open-source adresine yönlendirildi.
+
 ## 0.7.14 (2026-12-28)
 
 `js-udf-tools`'un §21–§25 değişikliklerini taşıyan `^0.12.19` sürümünü gerektirir.
