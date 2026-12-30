@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type DragEvent,
 } from 'react';
 import { EditorContent, useEditor, useEditorState, type Editor } from '@tiptap/react';
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
@@ -147,6 +148,7 @@ import { RibbonGroup } from './RibbonGroup';
 import { DropdownMenu, MenuItem } from './DropdownMenu';
 import { FontPicker } from './FontPicker';
 import { normalizeLinkHref } from './editor-link';
+import { udfDropDecision } from './editor-drop';
 import { LIST_PATTERNS, type ListLevelType } from './editor-list-patterns';
 import {
   EMPTY_PARAGRAPH_PROPERTIES,
@@ -1180,6 +1182,44 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(function 
     void applyImport(file);
   };
 
+  /**
+   * Sürükle-bırak (SPEC §9.85): editöre bırakılan `.udf` dosyası, "UDF İçe
+   * Aktar" düğmesiyle aynı akıştan geçer; kirliyse onay sorulur.
+   */
+  const [dropActive, setDropActive] = useState(false);
+  const dragDepth = useRef(0);
+  const hasFiles = (event: DragEvent<HTMLElement>) =>
+    Array.from(event.dataTransfer?.types ?? []).includes('Files');
+  const onEditorDragEnter = (event: DragEvent<HTMLElement>) => {
+    if (!hasFiles(event)) return;
+    event.preventDefault();
+    dragDepth.current += 1;
+    setDropActive(true);
+  };
+  const onEditorDragOver = (event: DragEvent<HTMLElement>) => {
+    if (!hasFiles(event)) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'copy';
+  };
+  const onEditorDragLeave = (event: DragEvent<HTMLElement>) => {
+    if (!hasFiles(event)) return;
+    dragDepth.current = Math.max(0, dragDepth.current - 1);
+    if (dragDepth.current === 0) setDropActive(false);
+  };
+  const onEditorDrop = (event: DragEvent<HTMLElement>) => {
+    if (!hasFiles(event)) return;
+    event.preventDefault();
+    dragDepth.current = 0;
+    setDropActive(false);
+    const decision = udfDropDecision(event.dataTransfer?.files);
+    if (!decision) return;
+    if (typeof decision === 'string') {
+      setMessage(decision);
+      return;
+    }
+    chooseImport(decision);
+  };
+
   const changeBlockType = (value: string) => {
     if (!editor) return;
     if (value === 'paragraph') {
@@ -1831,7 +1871,24 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(function 
         </div>
       )}
 
-      <div className="uyap-editor" role="group" aria-label="Belge düzenleyici">
+      <div
+        className={dropActive ? 'uyap-editor is-drop-target' : 'uyap-editor'}
+        role="group"
+        aria-label="Belge düzenleyici"
+        onDragEnter={onEditorDragEnter}
+        onDragOver={onEditorDragOver}
+        onDragLeave={onEditorDragLeave}
+        onDrop={onEditorDrop}
+      >
+        {dropActive && (
+          <div className="uyap-drop-overlay" role="status" aria-live="polite">
+            <Upload size={28} aria-hidden="true" />
+            <strong>UDF dosyasını buraya bırakın</strong>
+            <span className="muted small">
+              Belge açılır; kaydedilmemiş değişiklik varsa sorulur.
+            </span>
+          </div>
+        )}
         <div className="uyap-ribbon" role="toolbar" aria-label="Giriş şeridi">
           <RibbonGroup label="Geçmiş" className="uyap-ribbon-history">
             <div className="uyap-ribbon-row">

@@ -133,11 +133,35 @@
 }
 
 .uyap-editor {
+  position: relative;
   margin-top: var(--space-4);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
   background: var(--color-surface);
   overflow: hidden;
+}
+
+/* Sürükle-bırak: editöre .udf bırakılınca (SPEC §9.85). */
+.uyap-drop-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: var(--space-4);
+  text-align: center;
+  color: var(--color-primary-strong);
+  background: color-mix(in srgb, var(--color-primary-soft) 92%, transparent);
+  border: 2px dashed var(--color-primary);
+  border-radius: var(--radius-md);
+  pointer-events: none;
+}
+
+.uyap-editor.is-drop-target {
+  border-color: var(--color-primary);
 }
 
 .uyap-toolbar {
