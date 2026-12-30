@@ -125,8 +125,10 @@ export function readParagraphProperties(
   const tabsCm = parseTabStopsPt(tabStopsValue)
     .map((pt) => ptToCm(pt))
     .join(', ');
+  // CSS'te `line-height:1` tek satır demektir; pencere değeri `1.0` gösterir.
+  const rawLineSpacing = map.get('line-height') ?? '1.0';
   return {
-    lineSpacing: map.get('line-height') ?? '1.0',
+    lineSpacing: rawLineSpacing === '1' ? '1.0' : rawLineSpacing,
     spaceBeforeCm: ptToCm(numericPt(map, 'margin-top')),
     spaceAfterCm: ptToCm(numericPt(map, 'margin-bottom')),
     leftIndentCm: ptToCm(numericPt(map, 'margin-left')),
@@ -135,6 +137,26 @@ export function readParagraphProperties(
     hanging: firstLine < 0,
     tabStopsCm: tabsCm,
   };
+}
+
+/**
+ * Paragrafın ölçü özniteliklerini (`lineHeight`, `indentLeft`…) `style`
+ * metnine çevirir (SPEC §9.85 Gerekçe C).
+ *
+ * Ölçü tek yerde durur: belgeden okunan `style`'daki ölçüler ayrı
+ * özniteliklere taşınır (`editor-nodes.ts`), pencere ve cetvel değeri bu
+ * özniteliklerden okur. Böylece 0 ve 1,0 gerçekten yazılabilir; eski `style`
+ * değeri geri gelmez.
+ */
+export function measureStyle(attrs: Record<string, unknown>): string {
+  const parts: string[] = [];
+  if (attrs.lineHeight) parts.push(`line-height:${attrs.lineHeight}`);
+  if (attrs.spaceBefore) parts.push(`margin-top:${attrs.spaceBefore}`);
+  if (attrs.spaceAfter) parts.push(`margin-bottom:${attrs.spaceAfter}`);
+  if (attrs.indentLeft) parts.push(`margin-left:${attrs.indentLeft}`);
+  if (attrs.indentRight) parts.push(`margin-right:${attrs.indentRight}`);
+  if (attrs.indentFirst) parts.push(`text-indent:${attrs.indentFirst}`);
+  return parts.join(';');
 }
 
 /** Diyalog değerlerini satır içi stil yamasına çevirir (boş → null). */

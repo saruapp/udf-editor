@@ -34,6 +34,48 @@ const templateAttributes = {
 };
 
 /**
+ * Ölçü öznitelikleri (`measureAttributes`) ile yönetilen CSS özellikleri.
+ *
+ * Belgeden gelen `style` bu özelliklerden arındırılır; ölçü yalnız kendi
+ * özniteliğinde durur (SPEC §9.85 Gerekçe C). Arınmazsa `applyParagraphStyle`
+ * ile 0 yapılan değer eski `style` bildiriminden geri gelir.
+ */
+const MEASURE_STYLE_PROPERTIES = new Set([
+  'line-height',
+  'margin-top',
+  'margin-bottom',
+  'margin-left',
+  'margin-right',
+  'text-indent',
+  'tab-stops',
+]);
+
+/** `style` metninden ölçü bildirimlerini çıkarır; geriye kalanı döner. */
+export function withoutMeasureStyle(style: string | null): string | null {
+  if (!style) return null;
+  const kept = style
+    .split(';')
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .filter((part) => {
+      const property = part.slice(0, part.indexOf(':')).trim().toLowerCase();
+      return !MEASURE_STYLE_PROPERTIES.has(property);
+    });
+  return kept.length ? kept.join('; ') : null;
+}
+
+/** Paragraf/başlık `style`'ı: ölçü bildirimleri ayrı özniteliklere ayrılır. */
+const paragraphStyleAttribute = {
+  style: {
+    default: null as string | null,
+    parseHTML: (element: HTMLElement) =>
+      withoutMeasureStyle(element.getAttribute('style')),
+    renderHTML: (attributes: Record<string, unknown>) =>
+      attributes.style ? { style: attributes.style as string } : {},
+  },
+};
+
+/**
  * Sayfa sonunda bölünen paragrafın, listenin ya da tablonun devamı işareti.
  *
  * Editör içi sayfalama (`editor-paginate.ts`) koyar. `pagesToExportHtml` parçaları
@@ -149,6 +191,7 @@ export const TemplateParagraph = Paragraph.extend({
     return {
       ...this.parent?.(),
       ...templateAttributes,
+      ...paragraphStyleAttribute,
       ...measureAttributes,
       ...flowAttributes,
       ...fillerAttribute,
@@ -164,6 +207,7 @@ export const TemplateHeading = Heading.extend({
     return {
       ...this.parent?.(),
       ...templateAttributes,
+      ...paragraphStyleAttribute,
       ...measureAttributes,
       ...flowAttributes,
     };

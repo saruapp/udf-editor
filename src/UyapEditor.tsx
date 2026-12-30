@@ -151,6 +151,7 @@ import { LIST_PATTERNS, type ListLevelType } from './editor-list-patterns';
 import {
   EMPTY_PARAGRAPH_PROPERTIES,
   cmToPt,
+  measureStyle,
   paragraphStylePatch,
   readParagraphProperties,
   tabStopsCssValue,
@@ -1348,7 +1349,8 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(function 
       const node = $from.node(depth);
       if (['paragraph', 'heading'].includes(node.type.name)) {
         return {
-          style: String(node.attrs.style ?? ''),
+          // Ölçü tek yerde: ayrı öznitelikler (SPEC §9.85 Gerekçe C).
+          style: measureStyle(node.attrs),
           tabStops: (node.attrs.tabStops as string | null | undefined) ?? null,
         };
       }
@@ -2475,6 +2477,7 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(function 
               options={[
                 { value: '1.0', label: '1.0 (tek)' },
                 { value: '1.15', label: '1.15' },
+                { value: '1.5', label: '1.5' },
                 { value: '2.0', label: '2.0 (çift)' },
                 { value: '2.5', label: '2.5' },
                 { value: '3.0', label: '3.0' },

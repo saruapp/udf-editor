@@ -872,19 +872,17 @@
   font-weight: bold;
 }
 
+/* Künye satırlarında anahtar (`<strong>`) kalın, değer normaldir; sınıf
+   satırı bütünüyle kalın yapmaz (editördeki kalın/italik ayarı belgeye aynen geçer). */
 .uyap-editor-content .info,
-.uyap-editor-content .party,
 .uyap-editor-content .meta {
-  font-weight: bold;
   margin-bottom: 0;
 }
 
 .uyap-editor-content .party {
-  text-decoration: underline;
-}
-
-.uyap-editor-content .signature {
   font-weight: bold;
+  text-decoration: underline;
+  margin-bottom: 0;
 }
 
 .uyap-editor-content .signature-block {
@@ -964,7 +962,6 @@
 
 .uyap-editor-content .small-bold {
   font-size: 10pt;
-  font-weight: bold;
 }
 
 .uyap-editor-content .kvkk-title {

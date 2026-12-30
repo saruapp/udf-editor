@@ -203,7 +203,11 @@ export function indentParagraph(editor: Editor, direction: 1 | -1): void {
   for (let depth = $from.depth; depth > 0; depth -= 1) {
     const node = $from.node(depth);
     if (['paragraph', 'heading'].includes(node.type.name)) {
-      const margin = /margin-left:\s*([\d.]+)pt/.exec(String(node.attrs.style ?? ''));
+      // Ölçü tek yerde: `indentLeft` özniteliği (eski kayıtlarda `style`).
+      const value =
+        node.attrs.indentLeft ??
+        /margin-left:\s*([\d.]+)pt/.exec(String(node.attrs.style ?? ''))?.[1];
+      const margin = /^([\d.]+)(?:pt)?$/.exec(String(value ?? '').trim());
       current = margin ? Number.parseFloat(margin[1]) : 0;
       break;
     }
