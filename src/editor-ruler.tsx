@@ -272,7 +272,7 @@ export function EditorRuler({
               className={active ? 'uyap-ruler-stop is-dragging' : 'uyap-ruler-stop'}
               style={{ left: toPercent(textStart + cm) }}
               aria-label={`Sekme durağı ${cm} cm`}
-              title={`${cm} cm — sürükle taşı, cetvel dışına bırak kaldır`}
+              data-tip={`${cm} cm — sürükle taşı, cetvel dışına bırak kaldır`}
               disabled={disabled}
               onPointerDown={startDrag('stop', cm, index)}
               onPointerMove={moveDrag}
@@ -300,7 +300,7 @@ export function EditorRuler({
               className="uyap-ruler-indent uyap-ruler-indent-left"
               style={{ left: toPercent(textStart + shown.left) }}
               aria-label={`Sol girinti ${shown.left} cm`}
-              title="Sol paragraf girintisi"
+              data-tip="Sol paragraf girintisi"
               disabled={disabled}
               onPointerDown={startDrag('left', indents.leftCm)}
               onPointerMove={moveDrag}
@@ -316,7 +316,7 @@ export function EditorRuler({
               className="uyap-ruler-indent uyap-ruler-indent-first"
               style={{ left: toPercent(textStart + shown.first) }}
               aria-label={`İlk satır girintisi ${round1(indents.firstLineCm)} cm`}
-              title="İlk satır girintisi"
+              data-tip="İlk satır girintisi"
               disabled={disabled}
               onPointerDown={startDrag('first', indents.leftCm + indents.firstLineCm)}
               onPointerMove={moveDrag}
@@ -332,7 +332,7 @@ export function EditorRuler({
               className="uyap-ruler-indent uyap-ruler-indent-right"
               style={{ left: toPercent(textEnd - shown.right) }}
               aria-label={`Sağ girinti ${shown.right} cm`}
-              title="Sağ paragraf girintisi"
+              data-tip="Sağ paragraf girintisi"
               disabled={disabled}
               onPointerDown={startDrag('right', indents.rightCm)}
               onPointerMove={moveDrag}

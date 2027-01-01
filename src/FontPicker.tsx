@@ -112,7 +112,7 @@ export function FontPicker({
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
         aria-label="Yazı tipi"
-        title="Yazı tipi"
+        data-tip="Yazı tipi"
         style={mixed ? undefined : fontStyle(display)}
         onMouseDown={(event) => event.preventDefault()}
         onClick={() => {

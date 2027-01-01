@@ -222,6 +222,7 @@ export function WorkspaceDialog({
           type="button"
           className="udf-icon-button"
           aria-label="Kapat"
+          data-tip="Kapat"
           onClick={onClose}
         >
           <X aria-hidden="true" size={19} />

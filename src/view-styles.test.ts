@@ -56,3 +56,40 @@ describe.each([
     expect(declared(draw(wrapper, 'uyap-word-start'), 'white-space', '::before')).toContain('pre');
   });
 });
+
+describe('arama menüsü', () => {
+  it('şeridin sağ kenarında sola doğru açılır, ekrandan taşmaz', () => {
+    document.body.innerHTML =
+      '<div class="uyap-ribbon-search"><div class="uyap-menu-root"><div class="uyap-menu"></div></div></div>';
+    const menu = document.querySelector('.uyap-menu')!;
+    expect(declared(menu, 'right')).toContain('0');
+    expect(declared(menu, 'left')).toContain('auto');
+  });
+});
+
+describe('ipuçları (data-tip)', () => {
+  it('balon metni data-tip özniteliğinden gelir, varsayılan gizlidir', () => {
+    document.body.innerHTML = '<button class="uyap-tool" data-tip="Kalın">B</button>';
+    const button = document.querySelector('button')!;
+    expect(declared(button, 'content', '::after')).toContain('attr(data-tip)');
+    expect(declared(button, 'visibility', '::after')).toContain('hidden');
+    expect(declared(button, 'opacity', '::after')).toContain('0');
+    expect(declared(button, 'position')).toContain('relative');
+  });
+
+  it('hover ve klavye odağında gecikmesiz görünür', () => {
+    expect(css).toContain('[data-tip]:hover::before');
+    expect(css).toContain('[data-tip]:hover::after');
+    expect(css).toContain('[data-tip]:focus-visible::before');
+    expect(css).toContain('[data-tip]:focus-visible::after');
+    const reveal = css.slice(css.indexOf('[data-tip]:hover::before'));
+    expect(reveal).toContain('opacity: 1');
+    expect(reveal).toContain('visibility: visible');
+    expect(css).not.toContain('transition-delay');
+  });
+
+  it('şerit kenarındaki balonlar editör kutusunda kırpılmaz', () => {
+    expect(css).toContain('.uyap-editor:has([data-tip]:hover, [data-tip]:focus-visible)');
+    expect(css.slice(css.indexOf('.uyap-editor:has('))).toContain('overflow: visible');
+  });
+});

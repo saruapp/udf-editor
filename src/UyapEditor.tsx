@@ -1666,7 +1666,7 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(function 
       className={active ? 'uyap-tool active' : 'uyap-tool'}
       aria-label={label}
       aria-pressed={active}
-      title={label}
+      data-tip={label}
       disabled={disabled}
       onMouseDown={(event) => event.preventDefault()}
       onClick={onClick}
@@ -1689,7 +1689,7 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(function 
         role="menuitem"
         className="uyap-color-swatch"
         aria-label={hex}
-        title={hex}
+        data-tip={hex}
         style={{ background: hex }}
         onClick={() => {
           apply(hex);
@@ -1705,7 +1705,7 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(function 
           className={active ? 'uyap-tool active' : 'uyap-tool'}
           aria-label={kind === 'highlight' ? 'Vurgu rengi' : 'Yazı rengi'}
           aria-pressed={active}
-          title={
+          data-tip={
             kind === 'highlight'
               ? 'Son kullanılan vurgu rengini uygula'
               : 'Son kullanılan yazı rengini uygula'
@@ -1723,7 +1723,7 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(function 
           className="uyap-tool uyap-color-arrow"
           aria-label={kind === 'highlight' ? 'Vurgu renkleri' : 'Yazı renkleri'}
           aria-expanded={paletteOpen === kind}
-          title="Renk paletini aç"
+          data-tip="Renk paletini aç"
           onClick={() => setPaletteOpen((current) => (current === kind ? null : kind))}
         >
           <ChevronDown size={13} />
@@ -1941,19 +1941,23 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(function 
 
           <RibbonGroup label="Yazı" className="uyap-ribbon-font">
             <div className="uyap-ribbon-row">
-              <select
-                className="uyap-block-select"
-                aria-label="Gövde / Stil"
-                title={BLOCK_HINTS[state?.blockType ?? 'paragraph']}
-                value={state?.blockType ?? 'paragraph'}
-                onChange={(event) => changeBlockType(event.target.value)}
+              <span
+                className="uyap-tip-wrap"
+                data-tip={BLOCK_HINTS[state?.blockType ?? 'paragraph']}
               >
-                {BLOCK_TYPES.map((type) => (
-                  <option key={type.value} value={type.value}>
-                    {type.label}
-                  </option>
-                ))}
-              </select>
+                <select
+                  className="uyap-block-select"
+                  aria-label="Gövde / Stil"
+                  value={state?.blockType ?? 'paragraph'}
+                  onChange={(event) => changeBlockType(event.target.value)}
+                >
+                  {BLOCK_TYPES.map((type) => (
+                    <option key={type.value} value={type.value}>
+                      {type.label}
+                    </option>
+                  ))}
+                </select>
+              </span>
               <FontPicker
                 value={state?.fontFamily || DEFAULT_FONT_FAMILY}
                 mixed={Boolean(state?.fontFamilyMixed)}
@@ -1969,7 +1973,7 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(function 
                   aria-label="Punto (pt)"
                   aria-haspopup="listbox"
                   aria-expanded={sizeMenuOpen}
-                  title="Punto — hazır değer seçin veya 6–72 arası yazın"
+                  data-tip="Punto — hazır değer seçin veya 6–72 arası yazın"
                   onMouseDown={(event) => event.preventDefault()}
                   onClick={() => setSizeMenuOpen((current) => !current)}
                 >
@@ -2126,24 +2130,25 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(function 
                 openLinkDialog,
                 <Link2 size={16} />,
               )}
-              <select
-                className="uyap-compact-select"
-                aria-label="Harf dönüşümü"
-                title="Harf dönüşümü"
-                value=""
-                onChange={(event) => {
-                  const mode = event.target.value as TextCaseMode;
-                  if (mode) applyTextCase(editor, mode);
-                  event.target.value = '';
-                }}
-              >
-                <option value="">Aa</option>
-                {TEXT_CASE_OPTIONS.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
+              <span className="uyap-tip-wrap" data-tip="Harf dönüşümü">
+                <select
+                  className="uyap-compact-select"
+                  aria-label="Harf dönüşümü"
+                  value=""
+                  onChange={(event) => {
+                    const mode = event.target.value as TextCaseMode;
+                    if (mode) applyTextCase(editor, mode);
+                    event.target.value = '';
+                  }}
+                >
+                  <option value="">Aa</option>
+                  {TEXT_CASE_OPTIONS.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              </span>
             </div>
           </RibbonGroup>
 

@@ -53,7 +53,7 @@ export function DropdownMenu({
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
         aria-label={label}
-        title={title ?? label}
+        data-tip={title ?? label}
         disabled={disabled}
         onClick={() => {
           setOpen((current) => {
