@@ -1,5 +1,6 @@
 export { UyapEditor, UyapEditor as UdfEditor } from './UyapEditor';
 export type { UyapEditorProps, UyapEditorProps as UdfEditorProps } from './UyapEditor';
+export type { ContentBoxView } from './editor-content-box';
 export type {
   UdfEditorExportInput,
   UdfEditorFormat,

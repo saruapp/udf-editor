@@ -58,10 +58,16 @@ export interface UdfEditorReplaceInput {
 export interface UdfEditorHandle {
   /** Dışa aktarılacak A4 HTML'i (UDF/PDF/DOCX girdisi). */
   exportHtml(): string;
+  /** Flattened editable draft, including protected text markers, for template storage only. */
+  exportTemplateHtml?(): string;
   /** Belgenin kenar boşlukları (cm). */
   getMargins(): UdfEditorMargins;
   /** İmleç konumuna düz metin/yer tutucu ekler (ör. `{{dosyaNo}}`). */
   insertText(text: string): void;
+  /** Insert one immutable labeled atom at the selection; available only with inlineFields. */
+  insertInlineField?(field: { key: string; label: string; block?: boolean }): void;
+  /** İmlecin olduğu yere kutu koyar; yalnız `contentBoxes` verildiğinde vardır. */
+  insertContentBox?(key: string): void;
   /** Düzenlenen gövde HTML'i (A4 sayfa sarmalı olmadan). */
   getHtml(): string;
 }

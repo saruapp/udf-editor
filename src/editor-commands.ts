@@ -1,4 +1,5 @@
 import type { Editor } from '@tiptap/react';
+import { getTextBetween, getTextSerializersFromSchema } from '@tiptap/core';
 import { keepTabStops } from './editor-paragraph';
 import { collectTextRuns, findMatches, type SearchMatch } from './editor-search';
 import { transformText, type TextCaseMode } from './editor-textcase';
@@ -6,7 +7,9 @@ import { transformText, type TextCaseMode } from './editor-textcase';
 /** Seçili düz metin (yoksa boş). */
 export function selectedText(editor: Editor): string {
   const { from, to } = editor.state.selection;
-  return editor.state.doc.textBetween(from, to, '\n');
+  return getTextBetween(editor.state.doc, { from, to }, {
+    blockSeparator: '\n', textSerializers: getTextSerializersFromSchema(editor.state.schema),
+  });
 }
 
 /** Seçimi panoya kopyalar (düz + HTML). */
@@ -17,10 +20,11 @@ export async function copySelection(
   if (!text) return 'empty';
   try {
     if (navigator.clipboard?.write && typeof ClipboardItem !== 'undefined') {
+      const { dom } = editor.view.serializeForClipboard(editor.state.selection.content());
       await navigator.clipboard.write([
         new ClipboardItem({
           'text/plain': new Blob([text], { type: 'text/plain' }),
-          'text/html': new Blob([editor.getHTML()], { type: 'text/html' }),
+          'text/html': new Blob([dom.innerHTML], { type: 'text/html' }),
         }),
       ]);
     } else {
@@ -48,6 +52,19 @@ export async function pasteClipboard(
   editor: Editor,
 ): Promise<'ok' | 'denied' | 'empty'> {
   try {
+    // Preserve editor-owned atoms on HTML clipboard paste; ordinary paste stays plain text.
+    if (navigator.clipboard?.read) {
+      try {
+        for (const item of await navigator.clipboard.read()) {
+          if (!item.types.includes('text/html')) continue;
+          const html = await (await item.getType('text/html')).text();
+          if (html.includes('data-protected-text') || html.includes('data-template-field')) {
+            editor.chain().focus().insertContent(html).run();
+            return 'ok';
+          }
+        }
+      } catch { /* Plain text clipboard may still be available. */ }
+    }
     const text = await navigator.clipboard.readText();
     if (!text) return 'empty';
     editor.chain().focus().insertContent(text).run();

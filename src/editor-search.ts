@@ -20,16 +20,21 @@ export interface SearchOptions {
 interface TextRun {
   pos: number;
   text: string;
+  boundary?: boolean;
 }
 
 /** Dokümanı metin + konum parçalarına ayırır. */
 export function collectTextRuns(doc: {
   descendants: (
-    callback: (node: { isText: boolean; text?: string }, pos: number) => boolean | void,
+    callback: (node: { isText: boolean; text?: string; type?: { name: string } }, pos: number) => boolean | void,
   ) => void;
 }): TextRun[] {
   const runs: TextRun[] = [];
   doc.descendants((node, pos) => {
+    if (node.type?.name === 'protectedText' || node.type?.name === 'inlineField') {
+      runs.push({ pos, text: '', boundary: true });
+      return false;
+    }
     if (node.isText && typeof node.text === 'string') {
       runs.push({ pos, text: node.text });
     }
@@ -55,6 +60,19 @@ export function findMatches(
   options: SearchOptions = {},
 ): SearchMatch[] {
   if (!query) return [];
+  // Matches may span normal formatting runs, but must never jump across an atom.
+  const matches: SearchMatch[] = [];
+  let group: TextRun[] = [];
+  for (const run of runs) {
+    if (run.boundary) {
+      matches.push(...findRunMatches(group, query, options));
+      group = [];
+    } else group.push(run);
+  }
+  return matches.concat(findRunMatches(group, query, options));
+}
+
+function findRunMatches(runs: TextRun[], query: string, options: SearchOptions): SearchMatch[] {
   const haystack = runs.map((run) => run.text).join('');
   // Konum haritası: havuzdaki her karakterin doküman konumu.
   const positions: number[] = [];

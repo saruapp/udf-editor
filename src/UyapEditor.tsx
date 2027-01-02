@@ -45,6 +45,8 @@ import {
   ListOrdered,
   ListTree,
   Link2,
+  Lock,
+  LockOpen,
   Minus,
   PanelBottom,
   PanelTop,
@@ -84,6 +86,9 @@ import {
 } from './udf-export';
 import { printDocument } from './print-pdf';
 import { UdfTab } from './editor-tab';
+import { InlineField } from './editor-inline-field';
+import { ContentBox, type ContentBoxView } from './editor-content-box';
+import { ProtectedText, canProtectSelectedText, canUnprotectSelectedText, protectSelectedText, unprotectSelectedText, stripProtectedText } from './editor-protected-text';
 import {
   attachUdfSignature,
   expandUdfTabStops,
@@ -508,6 +513,15 @@ function stepFontSize(editor: import('@tiptap/react').Editor, direction: 1 | -1)
  * render edilip `initialHtml` ile verilir.
  */
 export interface UyapEditorProps {
+  /** Opt in to application-defined protected inline fields. Off by default. */
+  inlineFields?: boolean;
+  /**
+   * Uygulamanın tanımladığı kutular (anahtar → görünüm). Verilmezse kapalıdır.
+   * Açık/kapalı oluşu ilk çizimde belirlenir; görünümler sonradan değişebilir.
+   */
+  contentBoxes?: Readonly<Record<string, ContentBoxView>>;
+  /** Kutu düğme, çift tıklama ya da Enter ile açılmak istendiğinde. */
+  onContentBoxOpen?: (key: string) => void;
   /** Bölünmüş panel modu: başlık ve indirme düğmeleri gizlenir. */
   embedded?: boolean;
   /** Başlangıç gövde HTML'i (dosya verisiyle render edilmiş). */
@@ -546,6 +560,9 @@ export interface UyapEditorProps {
 export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(function UyapEditor(
   {
     embedded = false,
+    inlineFields = false,
+    contentBoxes,
+    onContentBoxOpen,
     headerTitle,
     initialHtml,
     initialTitle,
@@ -616,6 +633,11 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(function 
       ) => void)
     | null
   >(null);
+  const contentBoxesRef = useRef(contentBoxes ?? {});
+  contentBoxesRef.current = contentBoxes ?? {};
+  const contentBoxOpenRef = useRef(onContentBoxOpen);
+  contentBoxOpenRef.current = onContentBoxOpen;
+  const hasContentBoxes = contentBoxes !== undefined;
   const fit = useFitScale(pageSetup.landscape ? A4_HEIGHT_PX : A4_WIDTH_PX);
 
   const editor = useEditor({
@@ -666,6 +688,16 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(function 
       DocumentFooter,
       PageNumbers,
       UdfTab,
+      ProtectedText,
+      ...(inlineFields ? [InlineField] : []),
+      ...(hasContentBoxes
+        ? [
+            ContentBox.configure({
+              boxes: () => contentBoxesRef.current,
+              onOpen: (key) => contentBoxOpenRef.current?.(key),
+            }),
+          ]
+        : []),
       UyapLineHeight,
       UyapWordWrap,
     ],
@@ -790,6 +822,16 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(function 
     paginationRef.current?.(editor);
   }, [editor, paperKey]);
 
+  // Kutunun örneği değişince kutu yeniden çizilir ve sayfalar yeniden bölünür.
+  const drawnBoxesRef = useRef(contentBoxes);
+  useEffect(() => {
+    if (!editor || !contentBoxes || drawnBoxesRef.current === contentBoxes) return;
+    drawnBoxesRef.current = contentBoxes;
+    editor.storage.contentBox?.refresh.forEach((draw) => draw());
+    expandUdfTabStops(editor.view.dom);
+    paginationRef.current?.(editor);
+  }, [editor, contentBoxes]);
+
   useEffect(() => {
     if (!dirty) return;
     const handler = (event: BeforeUnloadEvent) => {
@@ -874,6 +916,8 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(function 
         alignJustify: instance?.isActive({ textAlign: 'justify' }) ?? false,
         canUndo: instance?.can().undo() ?? false,
         canRedo: instance?.can().redo() ?? false,
+        canProtect: instance ? canProtectSelectedText(instance) : false,
+        canUnprotect: instance ? canUnprotectSelectedText(instance) : false,
         fontFamily: families.length === 1 ? fontName(families[0]) : '',
         fontFamilyMixed: families.length > 1,
         fontSize: sizes.length === 1 ? sizes[0] : '',
@@ -962,14 +1006,18 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(function 
   });
 
   // Dışa aktarma/dışa verme yardımcıları (kaydetme uygulamada).
-  const exportAs = (kind: UdfEditorFormat) =>
-    editor ? pageSetupHtml(currentSetup()) + pagesToExportHtml(editor.getHTML(), kind) : '';
+  const exportAs = (kind: UdfEditorFormat, templateDraft = false) => {
+    if (!editor) return '';
+    const body = pagesToExportHtml(editor.getHTML(), kind);
+    return pageSetupHtml(currentSetup()) + (templateDraft ? body : stripProtectedText(body));
+  };
   const exportHtml = () => exportAs('udf');
 
   useImperativeHandle(
     ref,
     () => ({
       exportHtml,
+      exportTemplateHtml: () => exportAs('udf', true),
       getMargins: () => marginsRef.current,
       insertText: (text: string) => {
         editor
@@ -978,10 +1026,23 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(function 
           .insertContent(text, { parseOptions: { preserveWhitespace: 'full' } })
           .run();
       },
+      ...(inlineFields ? {
+        insertInlineField: ({ key, label, block }: { key: string; label: string; block?: boolean }) => {
+          if (!key || !label) return;
+          const field = { type: 'inlineField', attrs: { key, label } };
+          editor?.chain().focus().insertContent(block ? { type: 'paragraph', content: [field] } : field).run();
+        },
+      } : {}),
+      ...(hasContentBoxes ? {
+        insertContentBox: (key: string) => {
+          if (!key || !editor) return;
+          editor.chain().focus().insertContent({ type: 'contentBox', attrs: { key } }).run();
+        },
+      } : {}),
       getHtml: () => (editor ? pageSetupHtml(currentSetup()) + editor.getHTML() : ''),
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [editor],
+    [editor, inlineFields, hasContentBoxes],
   );
 
   const exportFormats = port?.exportFormats ?? ['pdf', 'docx'];
@@ -1013,6 +1074,8 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(function 
     const exportDocument = port?.exportDocument;
     if (kind === 'docx' && !exportDocument) return;
     const html = exportAs(kind);
+    const protectionNotice = editor.getHTML().includes('data-protected-text')
+      ? ' Bölünemez alanlar indirilen belgede normal metindir.' : '';
     setBusy(kind);
     setMessage(null);
     try {
@@ -1046,8 +1109,8 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(function 
       if (blob) downloadBlob(blob, safeFileName(title, kind));
       setMessage(
         kind === 'pdf'
-          ? 'PDF yazdırma penceresi açıldı.'
-          : `${kind.toUpperCase()} indirildi.${notice}`,
+          ? 'PDF yazdırma penceresi açıldı.' + protectionNotice
+          : `${kind.toUpperCase()} indirildi.${notice}${protectionNotice}`,
       );
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'Belge indirilemedi.');
@@ -1660,13 +1723,14 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(function 
     onClick: () => void,
     icon: React.ReactNode,
     disabled = false,
+    hint = label,
   ) => (
     <button
       type="button"
       className={active ? 'uyap-tool active' : 'uyap-tool'}
       aria-label={label}
       aria-pressed={active}
-      data-tip={label}
+      data-tip={hint}
       disabled={disabled}
       onMouseDown={(event) => event.preventDefault()}
       onClick={onClick}
@@ -2129,6 +2193,18 @@ export const UyapEditor = forwardRef<UdfEditorHandle, UyapEditorProps>(function 
                 Boolean(state?.link),
                 openLinkDialog,
                 <Link2 size={16} />,
+              )}
+              {toolbarButton(
+                state?.canUnprotect ? 'Korumayı kaldır' : 'Bölünemez yap',
+                Boolean(state?.canUnprotect),
+                () => {
+                  if (canUnprotectSelectedText(editor)) unprotectSelectedText(editor);
+                  else protectSelectedText(editor);
+                },
+                state?.canUnprotect ? <LockOpen size={16} /> : <Lock size={16} />,
+                !state?.canUnprotect && !state?.canProtect,
+                state?.canUnprotect ? 'Korumayı kaldır' : state?.canProtect
+                  ? 'Bölünemez yap' : 'Bölünemez yap — önce bir paragraftaki metni seçin',
               )}
               <span className="uyap-tip-wrap" data-tip="Harf dönüşümü">
                 <select
