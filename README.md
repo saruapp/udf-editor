@@ -1,5 +1,7 @@
 # udf-editor
 
+![npm total downloads](https://img.shields.io/npm/dt/udf-editor.svg)
+
 UYAP/UDF belgeleri için tarayıcıda çalışan, düzenlenebilir **A4 belge editörü** (React + Tiptap).
 
 SARU: [saruapp.tech/open-source/udf-editor](https://saruapp.tech/open-source/udf-editor)
